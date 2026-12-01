@@ -1,0 +1,49 @@
+# Data, weights and media never belong in the repository
+/data/
+/datasets/
+*.pt
+*.onnx
+*.xml
+*.bin
+*.engine
+*.mp4
+*.avi
+*.mkv
+*.gif
+*.jpg
+*.jpeg
+*.png
+
+# Documentation figures are the one place images are tracked
+!docs/figures/**
+
+# Experiment tracking and training output
+/mlruns/
+/mlartifacts/
+/runs/
+/outputs/
+/labelling_queue/
+
+# Environment
+.env
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Editors and operating system
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "incident-detection"
+version = "0.1.0"
+description = "Real-time traffic incident detection from fixed road camera video"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = { text = "MIT" }
+authors = [{ name = "Noor Mustafa" }]
+
+dependencies = [
+    "numpy>=1.26,<2.2",
+    "opencv-python>=4.10",
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "ultralytics>=8.3",
+    "onnx>=1.16",
+    "onnxruntime>=1.19",
+    "openvino>=2024.4",
+    "mlflow>=2.16",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+    "pyyaml>=6.0",
+    "prometheus-client>=0.21",
+    "python-dotenv>=1.0",
+    "tqdm>=4.66",
+    "pandas>=2.2",
+    "matplotlib>=3.9",
+    "motmetrics>=1.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "PTH", "RET", "ARG"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q --strict-markers"
+markers = [
+    "slow: tests that need data or weights and are skipped by default",
+]
+
+[tool.coverage.run]
+source = ["src/incident_detection"]
+omit = ["*/service/*"]

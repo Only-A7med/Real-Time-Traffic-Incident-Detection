@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # The heavy runtime dependencies are not needed to lint or to run the unit
+      # tests, which are built from synthetic data and never touch a model.
+      - name: Install tooling
+        run: python -m pip install --upgrade pip ruff pytest pytest-cov numpy pydantic pyyaml
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format check
+        run: ruff format --check .
+
+      - name: Test
+        run: pytest
