@@ -1,0 +1,8 @@
+scenes:
+  - configs/scenes/detrac_mvi_40701.yaml
+model_config_path: configs/model.yaml
+tracker: bytetrack
+clip_seconds_before: 5.0
+clip_seconds_after: 5.0
+database: ${TID_DATA_ROOT}/service/alerts.sqlite
+clips_dir: ${TID_DATA_ROOT}/clips

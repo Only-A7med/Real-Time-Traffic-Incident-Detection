@@ -1,11 +1,16 @@
-# Data, weights and media never belong in the repository
+# Data, weights and media never belong in the repository. Patterns are anchored to the
+# root where a bare name would also hide source folders such as src/incident_detection/data/.
 /data/
 /datasets/
+/weights/
 *.pt
+*.pth
 *.onnx
-*.xml
 *.bin
+*.xml
 *.engine
+*.safetensors
+*.zip
 *.mp4
 *.avi
 *.mkv
@@ -15,7 +20,7 @@
 *.png
 
 # Documentation figures are the one place images are tracked
-!docs/figures/**
+!/docs/figures/**
 
 # Experiment tracking and training output
 /mlruns/
@@ -26,21 +31,21 @@
 
 # Environment
 .env
-.venv/
-venv/
+/.venv/
+/venv/
 
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
-.eggs/
-build/
-dist/
+/.eggs/
+/build/
+/dist/
 .pytest_cache/
 .ruff_cache/
 .coverage
 coverage.xml
-htmlcov/
+/htmlcov/
 
 # Editors and operating system
 .vscode/

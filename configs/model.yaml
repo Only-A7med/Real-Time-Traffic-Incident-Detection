@@ -1,0 +1,7 @@
+backend: pytorch
+weights: ${TID_DATA_ROOT}/models/detector.pt
+image_size: 640
+confidence: 0.25
+iou: 0.5
+device: cpu
+class_names: [car, bus, van, truck]

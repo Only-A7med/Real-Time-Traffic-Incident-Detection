@@ -9,17 +9,18 @@ description = "Real-time traffic incident detection from fixed road camera video
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 license = { text = "MIT" }
-authors = [{ name = "Noor Mustafa" }]
+authors = [{ name = "Ahmad Mustafa" }]
 
 dependencies = [
     "numpy>=1.26",
     "opencv-python>=4.10",
-    "torch>=2.4",
-    "torchvision>=0.19",
+    "torch>=2.10",
+    "torchvision>=0.25",
     "ultralytics>=8.3",
     "onnx>=1.16",
     "onnxruntime>=1.19",
     "openvino>=2024.4",
+    "nncf>=2.13",
     "mlflow>=2.16",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
@@ -32,6 +33,7 @@ dependencies = [
     "pandas>=2.2",
     "matplotlib>=3.9",
     "motmetrics>=1.4",
+    "lap>=0.5",
 ]
 
 [project.optional-dependencies]
@@ -44,10 +46,22 @@ dev = [
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# The training machine has an NVIDIA driver with CUDA 13 support, so torch comes from
+# the CUDA 13.0 wheel index there. Linux (CI, Docker) keeps the default CPU wheels.
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130", marker = "sys_platform == 'win32'" }
+torchvision = { index = "pytorch-cu130", marker = "sys_platform == 'win32'" }
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests", "scripts"]
+extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "PTH", "RET", "ARG"]
@@ -58,7 +72,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "PTH", "RET", "A
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-q --strict-markers"
+addopts = "-q --strict-markers -m 'not slow'"
 markers = [
     "slow: tests that need data or weights and are skipped by default",
 ]
