@@ -27,21 +27,30 @@ def load(name: str, split: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))["metrics"]
 
 
+def ultralytics_val(name: str, split: str) -> float | None:
+    path = data_root() / "eval" / name / f"ultralytics_val_{split}.json"
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))["map50_95"]
+
+
 def fmt(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}"
 
 
 def overall_table(names: list[str], split: str) -> str:
     lines = [
-        "| model | mAP50 | mAP50-95 | precision | recall | class-agnostic mAP50-95 |",
-        "|---|---|---|---|---|---|",
+        "| model | mAP50 | mAP50-95 | precision | recall | class-agnostic mAP50-95 "
+        "| Ultralytics val mAP50-95 (multi-label) |",
+        "|---|---|---|---|---|---|---|",
     ]
     for name in names:
         m = load(name, split)
         a = m["all"]
         lines.append(
             f"| {name} | {fmt(a['map50'])} | {fmt(a['map50_95'])} | {fmt(a['precision'])} | "
-            f"{fmt(a['recall'])} | {fmt(m['all_class_agnostic']['map50_95'])} |"
+            f"{fmt(a['recall'])} | {fmt(m['all_class_agnostic']['map50_95'])} | "
+            f"{fmt(ultralytics_val(name, split))} |"
         )
     return "\n".join(lines)
 
