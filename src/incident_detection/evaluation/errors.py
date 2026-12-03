@@ -69,6 +69,22 @@ def draw_errors(image: np.ndarray, result: ImageResult, errors) -> np.ndarray:
     return out
 
 
+def crop_montage(crops: list[np.ndarray], columns: int = 6) -> np.ndarray:
+    """Tile equally sized crops into one image, so a sample can be judged at a glance."""
+    blank = np.zeros_like(crops[0])
+    crops = crops + [blank] * (-len(crops) % columns)
+    rows = [np.hstack(crops[i : i + columns]) for i in range(0, len(crops), columns)]
+    return np.vstack(rows)
+
+
+def crop_around(image: np.ndarray, box: np.ndarray, size: int = 260) -> np.ndarray:
+    height, width = image.shape[:2]
+    cx, cy = int((box[0] + box[2]) / 2), int((box[1] + box[3]) / 2)
+    y0 = min(max(cy - size // 2, 0), height - size)
+    x0 = min(max(cx - size // 2, 0), width - size)
+    return image[y0 : y0 + size, x0 : x0 + size].copy()
+
+
 def main() -> None:
     root = data_root()
     parser = argparse.ArgumentParser(description="Error analysis from cached predictions.")
@@ -131,6 +147,7 @@ def main() -> None:
     )
     rng = np.random.default_rng(0)
     picks = rng.choice(len(candidates), size=min(args.examples, len(candidates)), replace=False)
+    crops = []
     for i in sorted(picks.tolist()):
         score, result, p = candidates[i]
         image = cv2.imread(str(args.dataset / result.key))
@@ -140,6 +157,11 @@ def main() -> None:
         cv2.rectangle(image, tuple(box[:2]), tuple(box[2:]), (0, 0, 255), 2)
         cv2.putText(image, f"{score:.2f}", (box[0], max(12, box[1] - 3)), 0, 0.5, (0, 0, 255), 1)
         cv2.imwrite(str(cand_dir / f"{i:05d}_{Path(result.key).name}"), image)
+        crop = crop_around(image, result.pred_boxes[p])
+        cv2.putText(crop, f"{i:05d}", (4, crop.shape[0] - 6), 0, 0.6, (255, 255, 255), 2)
+        crops.append(crop)
+    if crops:
+        cv2.imwrite(str(cand_dir / "montage.jpg"), crop_montage(crops))
 
     report = {
         "confidence": confidence,
