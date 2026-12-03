@@ -6,6 +6,7 @@ from incident_detection.evaluation.detection import (
     average_precision,
     box_iou,
     evaluate,
+    ignore_class,
     image_errors,
     match_predictions,
 )
@@ -104,3 +105,16 @@ def test_prediction_cache_round_trip(tmp_path) -> None:
     assert len(loaded["b"][0]) == 0
     np.testing.assert_allclose(loaded["c"][0], predictions[2][0])
     assert loaded["c"][2].tolist() == [0, 3]
+
+
+def test_ignore_class_removes_van_and_detections_on_it() -> None:
+    gt = np.array([[0, 0, 50, 50], [100, 0, 150, 50]])
+    preds = np.array([[0, 0, 50, 50], [100, 0, 150, 50], [300, 0, 350, 50]])
+    # a car, then a van that the detector calls a car, then a stray van prediction
+    result = ImageResult(gt, [0, 2], preds, [0.9, 0.8, 0.7], [0, 0, 2])
+    cleaned = ignore_class(result, class_id=2)
+    assert cleaned.gt_classes.tolist() == [0]
+    assert cleaned.pred_scores.tolist() == [0.9]
+    metrics = evaluate([cleaned], NAMES)
+    assert set(metrics.per_class) == {"car"}
+    assert metrics.map50 == pytest.approx(1.0)

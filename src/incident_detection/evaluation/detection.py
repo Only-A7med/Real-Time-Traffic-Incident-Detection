@@ -122,6 +122,29 @@ def match_predictions(
     return tp
 
 
+def ignore_class(result: ImageResult, class_id: int, iou: float = 0.5) -> ImageResult:
+    """Treat one class as "don't care": drop its ground truth, the predictions of that
+    class, and any prediction overlapping one of its boxes at ``iou`` or more.
+
+    A COCO model has no van class and calls vans cars or trucks; without this, every
+    such call counts as a false positive against the car or truck AP, which measures
+    the missing class rather than the detector.
+    """
+    is_ignored = result.gt_classes == class_id
+    keep = result.pred_classes != class_id
+    if is_ignored.any() and len(result.pred_boxes):
+        overlap = box_iou(result.pred_boxes, result.gt_boxes[is_ignored]).max(axis=1)
+        keep &= overlap < iou
+    return ImageResult(
+        result.gt_boxes[~is_ignored],
+        result.gt_classes[~is_ignored],
+        result.pred_boxes[keep],
+        result.pred_scores[keep],
+        result.pred_classes[keep],
+        key=result.key,
+    )
+
+
 RECALL_POINTS = np.linspace(0, 1, 101)
 
 

@@ -24,7 +24,12 @@ import pandas as pd
 
 from incident_detection.config import data_root
 from incident_detection.data.detrac import CLASS_NAMES
-from incident_detection.evaluation.detection import DetectionMetrics, ImageResult, evaluate
+from incident_detection.evaluation.detection import (
+    DetectionMetrics,
+    ImageResult,
+    evaluate,
+    ignore_class,
+)
 from incident_detection.evaluation.predictions import load_predictions, save_predictions
 from incident_detection.experiments import dataset_version, setup_mlflow
 
@@ -33,6 +38,7 @@ from incident_detection.experiments import dataset_version, setup_mlflow
 # much of the gap is classification rather than localisation.
 COCO_TO_OURS = {2: 0, 5: 1, 7: 3}
 CONDITIONS = ["sunny", "cloudy", "rainy", "night"]
+VAN = 2
 
 
 def read_ground_truth(label_path: Path, width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
@@ -136,11 +142,19 @@ def main() -> None:
     names = list(CLASS_NAMES)
     metrics = {"all": evaluate(results, names)}
     metrics["all_class_agnostic"] = evaluate(results, names, class_agnostic=True)
+    # Car, bus and truck only, vans as don't-care: the one view where a COCO model and
+    # the fine-tuned model are asked the same question.
+    shared = [ignore_class(r, VAN) for r in results]
+    metrics["car_bus_truck"] = evaluate(shared, names)
     by_key = {r.key: r for r in results}
+    shared_by_key = {r.key: r for r in shared}
     for condition in CONDITIONS:
         keys = metadata.loc[metadata["weather"] == condition, "image"]
         if len(keys):
             metrics[condition] = evaluate([by_key[k] for k in keys], names)
+            metrics[f"{condition}_car_bus_truck"] = evaluate(
+                [shared_by_key[k] for k in keys], names
+            )
 
     summary = {
         "weights": str(args.weights),

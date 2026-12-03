@@ -48,7 +48,7 @@ def main() -> None:
     parser.add_argument("--patience", type=int, default=10)
     parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--batch", type=float, default=16)
-    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--device", default="0")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
@@ -96,6 +96,7 @@ def main() -> None:
                 "patience": args.patience,
                 "imgsz": args.imgsz,
                 "batch": args.batch,
+                "workers": args.workers,
                 "dataset_version": dataset_version(args.data.parent),
                 "gpu": gpu,
                 "platform": platform.platform(),
