@@ -2,9 +2,10 @@
 
 The same code scores the zero-shot COCO model (after its classes are mapped to ours) and
 the fine-tuned models, on any subset of images such as one weather condition. It follows
-the conventions of the Ultralytics validator, so the numbers are comparable with it:
-greedy one-to-one matching by IoU, 101-point interpolated AP, and precision and recall
-reported at the confidence that maximises the mean F1 over classes.
+the COCO conventions, which the Ultralytics validator also uses: detections are matched
+in order of confidence, each to the unmatched ground-truth box it overlaps most;
+101-point interpolated AP; precision and recall reported at the confidence that
+maximises the mean F1 over classes.
 """
 
 from __future__ import annotations
@@ -81,19 +82,21 @@ def box_iou(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.where(union > 0, inter / np.maximum(union, 1e-12), 0.0)
 
 
-def greedy_pairs(iou: np.ndarray, threshold: float) -> list[tuple[int, int]]:
-    """One-to-one (prediction, ground truth) pairs with IoU >= threshold, best IoU first."""
-    pred_idx, gt_idx = np.nonzero(iou >= threshold)
-    order = np.argsort(-iou[pred_idx, gt_idx], kind="stable")
-    used_pred: set[int] = set()
-    used_gt: set[int] = set()
+def ranked_pairs(iou: np.ndarray, scores: np.ndarray, threshold: float) -> list[tuple[int, int]]:
+    """One-to-one (prediction, ground truth) pairs with IoU >= threshold.
+
+    Predictions are taken from the highest score down; each takes the unmatched
+    ground-truth box it overlaps most. A box that was matched by a more confident
+    detection is not available to a less confident one, as in the COCO protocol.
+    """
+    used = np.zeros(iou.shape[1], dtype=bool)
     pairs = []
-    for p, g in zip(pred_idx[order].tolist(), gt_idx[order].tolist(), strict=True):
-        if p in used_pred or g in used_gt:
-            continue
-        used_pred.add(p)
-        used_gt.add(g)
-        pairs.append((p, g))
+    for p in np.argsort(-np.asarray(scores), kind="stable").tolist():
+        available = np.where(used, -1.0, iou[p])
+        g = int(available.argmax()) if len(available) else -1
+        if g >= 0 and available[g] >= threshold:
+            used[g] = True
+            pairs.append((p, g))
     return pairs
 
 
@@ -109,15 +112,15 @@ def match_predictions(
 ) -> np.ndarray:
     """True-positive matrix of shape (predictions, thresholds).
 
-    At each threshold, candidate pairs of the same class are taken in order of IoU, and
-    each prediction and each ground-truth box is used at most once.
+    At each threshold, predictions are matched in order of confidence to boxes of the
+    same class, and each prediction and each ground-truth box is used at most once.
     """
     tp = np.zeros((len(result.pred_boxes), len(iou_thresholds)), dtype=bool)
     if len(result.pred_boxes) == 0 or len(result.gt_boxes) == 0:
         return tp
     iou = _class_aware_iou(result, class_agnostic)
     for t, threshold in enumerate(iou_thresholds):
-        for p, _ in greedy_pairs(iou, threshold):
+        for p, _ in ranked_pairs(iou, result.pred_scores, threshold):
             tp[p, t] = True
     return tp
 
@@ -248,7 +251,7 @@ def image_errors(result: ImageResult, confidence: float, iou: float = 0.5) -> Im
     )
     pairs = []
     if len(kept.pred_boxes) and len(kept.gt_boxes):
-        pairs = greedy_pairs(_class_aware_iou(kept), iou)
+        pairs = ranked_pairs(_class_aware_iou(kept), kept.pred_scores, iou)
     matched_pred = {p for p, _ in pairs}
     matched_gt = {g for _, g in pairs}
     return ImageErrors(

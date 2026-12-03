@@ -118,3 +118,27 @@ def test_ignore_class_removes_van_and_detections_on_it() -> None:
     metrics = evaluate([cleaned], NAMES)
     assert set(metrics.per_class) == {"car"}
     assert metrics.map50 == pytest.approx(1.0)
+
+
+def test_confident_detection_keeps_its_match() -> None:
+    # The less confident box overlaps the target more, but COCO matching lets the more
+    # confident one claim it first, so the second becomes a false positive.
+    gt = np.array([[0, 0, 100, 100]])
+    preds = np.array([[0, 0, 100, 120], [0, 0, 100, 101]])
+    tp = match_predictions(ImageResult(gt, [0], preds, [0.9, 0.5], [0, 0]))
+    assert tp[:, 0].tolist() == [True, False]
+
+
+def test_matching_agrees_with_ultralytics_on_random_boxes() -> None:
+    metrics = pytest.importorskip("ultralytics.utils.metrics")
+    rng = np.random.default_rng(1)
+    xy = rng.uniform(0, 200, (12, 2))
+    gt = np.hstack([xy, xy + rng.uniform(20, 60, (12, 2))])
+    jitter = np.repeat(gt, 3, axis=0) + rng.normal(0, 8, (36, 4))
+    scores = rng.random(36)
+    order = np.argsort(-scores)
+    result = ImageResult(gt, np.zeros(12), jitter[order], scores[order], np.zeros(36))
+    ours = match_predictions(result)
+    iou = box_iou(gt, jitter[order])  # labels x detections, detections ranked
+    theirs = metrics._match_iou(iou, np.linspace(0.5, 0.95, 10))
+    np.testing.assert_array_equal(ours, theirs)
