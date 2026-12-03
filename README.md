@@ -8,6 +8,12 @@ real-time throughput on an ordinary CPU rather than on a dedicated graphics card
 
 Work in progress.
 
+## Documentation
+
+- [Data](docs/DATA.md): sources, licences, class mapping and splits
+- [Results](docs/RESULTS.md): detector accuracy on the UA-DETRAC test set, latency and
+  error analysis
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
