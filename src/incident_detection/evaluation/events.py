@@ -34,9 +34,8 @@ from incident_detection.events.engine import (
     load_thresholds,
     merge_thresholds,
 )
-from incident_detection.scene.calibrate import collect_samples
-from incident_detection.scene.calibration import grid_lane_zones
-from incident_detection.scene.geometry import Region, Scene
+from incident_detection.scene.calibrate import learn_lanes
+from incident_detection.scene.geometry import Scene
 from incident_detection.tracking.store import TrackStore
 from incident_detection.tracking.tracker import TrackedBox
 
@@ -170,12 +169,7 @@ def scene_for(entry: VideoEntry, cached: Path) -> tuple[Scene, dict[str, dict[st
     config = load_scene(entry.scene)
     scene = Scene.from_config(config)
     if not scene.lanes:
-        first = ((t, b) for t, b in replay(cached) if t <= CALIBRATION_S)
-        zones = grid_lane_zones(scene.road.polygon, collect_samples(first))
-        scene.lanes = [
-            Region(name, np.asarray(polygon, dtype=float), direction=np.asarray(e.direction))
-            for name, polygon, e in zones
-        ]
+        learn_lanes(scene, ((t, b) for t, b in replay(cached) if t <= CALIBRATION_S))
     return scene, config.thresholds
 
 

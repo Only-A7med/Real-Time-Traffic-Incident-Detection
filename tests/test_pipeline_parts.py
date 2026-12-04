@@ -120,3 +120,32 @@ def test_point_in_polygon():
     assert not point_in_polygon((15, 5), square)
     triangle = np.array([[0, 0], [10, 0], [0, 10]], dtype=float)
     assert not point_in_polygon((8, 8), triangle)
+
+
+def test_pipeline_learns_lane_directions_from_the_first_seconds():
+    from incident_detection.pipeline.reader import Frame
+    from incident_detection.pipeline.runner import Pipeline
+    from incident_detection.scene.geometry import Scene
+
+    class Rightward:
+        """A car in every grid cell, all moving right at 1 px per frame."""
+
+        def __init__(self):
+            self.n = 0
+
+        def predict_array(self, image):
+            self.n += 1
+            rows = [
+                [x + self.n, y, x + self.n + 40, y + 30, 0.9, 0]
+                for x in range(10, 900, 120)
+                for y in range(20, 500, 90)
+            ]
+            return np.array(rows, dtype=np.float32)
+
+    scene = Scene.whole_frame("cam", (960, 540))
+    pipeline = Pipeline(Rightward(), scene, [], frame_rate=25, draw=False, calibrate_s=16.0)
+    image = np.zeros((540, 960, 3), dtype=np.uint8)
+    for i in range(410):
+        pipeline.process(Frame(i, i / 25, image))
+    assert scene.lanes
+    assert all(lane.direction[0] > 0.9 for lane in scene.lanes)

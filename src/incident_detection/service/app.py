@@ -166,6 +166,7 @@ def create_app(
                 loop=loop_sources,
                 clip_before_s=config.clip_seconds_before,
                 clip_after_s=config.clip_seconds_after,
+                calibrate_s=config.calibrate_seconds,
                 on_alert=state.on_alert,
                 on_frame=state.on_frame,
             )

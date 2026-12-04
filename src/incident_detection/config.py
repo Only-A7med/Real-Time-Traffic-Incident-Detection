@@ -125,6 +125,8 @@ class AppConfig(_Strict):
     tracker: Literal["bytetrack", "botsort"] = "bytetrack"
     clip_seconds_before: float = 5.0
     clip_seconds_after: float = 5.0
+    # Scenes without lane zones learn lane directions from this many seconds of traffic.
+    calibrate_seconds: float = Field(default=30.0, ge=0)
     database: str = "${TID_DATA_ROOT}/service/alerts.sqlite"
     clips_dir: str = "${TID_DATA_ROOT}/clips"
     drift_reference: str = "${TID_DATA_ROOT}/models/drift_reference.json"

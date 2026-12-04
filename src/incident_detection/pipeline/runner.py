@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
@@ -16,9 +17,12 @@ from incident_detection.events.base import Event, EventRule
 from incident_detection.events.engine import EventEngine, EventUpdate
 from incident_detection.pipeline.drawing import annotate
 from incident_detection.pipeline.reader import Frame
+from incident_detection.scene.calibrate import learn_lanes
 from incident_detection.scene.geometry import Scene
 from incident_detection.tracking.store import TrackState, TrackStore
-from incident_detection.tracking.tracker import Tracker, TrackerName
+from incident_detection.tracking.tracker import TrackedBox, Tracker, TrackerName
+
+log = logging.getLogger(__name__)
 
 STAGES = ("detect", "track", "rules", "draw")
 
@@ -72,7 +76,10 @@ class Pipeline:
         frame_rate: float = 25.0,
         class_names: list[str] | None = None,
         draw: bool = True,
+        calibrate_s: float = 0.0,
     ) -> None:
+        """``calibrate_s`` > 0 on a scene without lane zones learns the lane directions
+        from the first seconds of traffic; wrong-way detection is off until then."""
         self.detector = detector
         self.scene = scene
         self.tracker = Tracker(tracker, frame_rate=frame_rate)
@@ -81,6 +88,8 @@ class Pipeline:
         self.class_names = class_names or ["car", "bus", "van", "truck"]
         self.draw = draw
         self.stats = StageStats()
+        self.calibrate_s = calibrate_s if not scene.lanes else 0.0
+        self._calibration: list[tuple[float, list[TrackedBox]]] = []
 
     def process(self, frame: Frame, status: str = "") -> FrameResult:
         timings: dict[str, float] = {}
@@ -89,6 +98,8 @@ class Pipeline:
         t1 = time.perf_counter()
         boxes = self.tracker.update(detections, frame.image)
         tracks = self.store.update(frame.timestamp, boxes)
+        if self.calibrate_s > 0:
+            self._calibrate(frame.timestamp, boxes)
         t2 = time.perf_counter()
         updates = self.engine.update(frame.timestamp, tracks)
         t3 = time.perf_counter()
@@ -100,6 +111,15 @@ class Pipeline:
         timings = {"detect": t1 - t0, "track": t2 - t1, "rules": t3 - t2, "draw": t4 - t3}
         self.stats.add(timings)
         return FrameResult(frame, detections, tracks, updates, active, annotated, timings)
+
+    def _calibrate(self, timestamp: float, boxes: list[TrackedBox]) -> None:
+        if timestamp <= self.calibrate_s:
+            self._calibration.append((timestamp, boxes))
+            return
+        zones = learn_lanes(self.scene, self._calibration)
+        log.info("learned %d lane direction zones from %.0f s of traffic", zones, timestamp)
+        self.calibrate_s = 0.0
+        self._calibration = []
 
     def finish(self) -> list[EventUpdate]:
         return self.engine.close()

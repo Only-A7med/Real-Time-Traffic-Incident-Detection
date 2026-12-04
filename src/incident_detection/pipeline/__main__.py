@@ -40,6 +40,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--live", action="store_true", help="drop frames when falling behind")
     parser.add_argument("--realtime", action="store_true", help="pace a file at its frame rate")
     parser.add_argument("--no-draw", action="store_true")
+    parser.add_argument(
+        "--calibrate-seconds",
+        type=float,
+        default=30.0,
+        help="learn lane directions from the first seconds when the scene has none",
+    )
     return parser.parse_args()
 
 
@@ -78,6 +84,7 @@ def main() -> None:
         frame_rate=reader.fps,
         class_names=model_config.class_names,
         draw=not args.no_draw,
+        calibrate_s=args.calibrate_seconds,
     )
 
     writer = None

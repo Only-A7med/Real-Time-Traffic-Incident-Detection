@@ -40,6 +40,7 @@ class CameraWorker:
         loop: bool = True,
         clip_before_s: float = 5.0,
         clip_after_s: float = 5.0,
+        calibrate_s: float = 0.0,
         on_alert: AlertCallback | None = None,
         on_frame: FrameCallback | None = None,
     ) -> None:
@@ -57,6 +58,7 @@ class CameraWorker:
         self.on_frame = on_frame
         self.buffer = ClipBuffer(seconds=clip_before_s + clip_after_s)
         self.recorder = ClipRecorder(self.buffer, clips_dir, clip_before_s, clip_after_s)
+        self.calibrate_s = calibrate_s
         self.latest_jpeg: bytes | None = None
         self.frames = 0
         self.fps = 0.0
@@ -116,6 +118,7 @@ class CameraWorker:
             tracker=self.tracker,  # type: ignore[arg-type]
             frame_rate=self.reader.fps,
             class_names=self.class_names,
+            calibrate_s=self.calibrate_s,
         )
         model_version = getattr(self.detector, "model_version", "unknown")
         self.reader.start()

@@ -15,6 +15,7 @@ import argparse
 from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from incident_detection.config import SceneConfig, load_model_config, load_scene, read_yaml
@@ -23,7 +24,7 @@ from incident_detection.scene.calibration import (
     estimate_zone_directions,
     grid_lane_zones,
 )
-from incident_detection.scene.geometry import Scene
+from incident_detection.scene.geometry import Region, Scene
 from incident_detection.tracking.store import TrackStore, bottom_centre
 from incident_detection.tracking.tracker import TrackedBox
 
@@ -49,6 +50,17 @@ def collect_samples(frames: Iterable[tuple[float, list[TrackedBox]]]) -> list[Mo
                     MotionSample(bottom_centre(track.box), (float(heading[0]), float(heading[1])))
                 )
     return samples
+
+
+def learn_lanes(scene: Scene, frames: Iterable[tuple[float, list[TrackedBox]]]) -> int:
+    """Fill a scene without lane zones with grid zones learned from tracked traffic, as a
+    new camera does during its first seconds. Returns the number of zones found."""
+    zones = grid_lane_zones(scene.road.polygon, collect_samples(frames))
+    scene.lanes = [
+        Region(name, np.asarray(polygon, dtype=float), direction=np.asarray(e.direction))
+        for name, polygon, e in zones
+    ]
+    return len(scene.lanes)
 
 
 def calibrated_scene_dict(
