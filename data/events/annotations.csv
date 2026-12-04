@@ -1,28 +1,86 @@
-video,event_type,start_s,end_s,notes
-cadp_zVzXEht1aME,accident,3.5,39.7,"impact time, labelled by eye"
-cadp_zVzXEht1aME,stopped_vehicle,7.0,39.7,"crashed vehicle at rest, labelled by eye"
-cadp_WTy69_at39U,accident,3.8,11.0,"impact time, labelled by eye"
-cadp_JtGyMlFpszk,accident,2.63,36.5,"impact time, labelled by eye"
-cadp_JtGyMlFpszk,stopped_vehicle,3.13,36.5,"crashed vehicle at rest, labelled by eye"
-cadp_7pftzwaA0iM,accident,9.96,14.2,"impact time, labelled by eye"
-cadp_YtKuNIcpvlY,accident,7.5,45.5,"impact time, labelled by eye"
-cadp_5dwPSzpV9pw,accident,16.5,36.9,"impact time, labelled by eye"
-cadp_5dwPSzpV9pw,stopped_vehicle,17.5,36.9,"crashed vehicle at rest, labelled by eye"
-cadp_MxiC2UdOzE8,accident,27.3,41.5,"impact time, labelled by eye"
-cadp_T2PeqBcJn3E,accident,3.72,8.76,"impact time, labelled by eye"
-cadp_QIeJH4MckAA,accident,4.8,22.7,"impact time, labelled by eye"
-cadp_QIeJH4MckAA,stopped_vehicle,6.0,22.7,"crashed vehicle at rest, labelled by eye"
-cadp_Ac4k5qc-fr0,accident,8.0,58.1,"impact time, labelled by eye"
-MVI_39031_rev,wrong_way,45,57,synthetic: video plays backwards from here
-MVI_40712_rev,wrong_way,60,72,synthetic: video plays backwards from here
-MVI_39051_rev,wrong_way,32,44,synthetic: video plays backwards from here
-MVI_40761_rev,wrong_way,60,72,synthetic: video plays backwards from here
-MVI_40851_rev,wrong_way,33,45,synthetic: video plays backwards from here
-MVI_39361_rev,wrong_way,60,72,synthetic: video plays backwards from here
-MVI_40714,congestion,9.9,31.9,annotated tracks
-MVI_40863,congestion,1.0,60.5,annotated tracks
-MVI_40742,congestion,1.0,59.0,annotated tracks
-MVI_40904,congestion,34.1,50.8,annotated tracks
-MVI_40712_rev,stopped_vehicle,31.8,44.2,"car stopped at the lane edge; annotated tracks, checked by eye"
-MVI_40904,stopped_vehicle,0.0,28.7,"police tow truck parked on the road; annotated tracks, checked by eye"
-MVI_40905,stopped_vehicle,35.5,68.4,"police tow truck parked on the road; annotated tracks, checked by eye"
+video,event_type,start_s,end_s,notes,box,region
+cadp_zVzXEht1aME,accident,3.5,39.7,"car runs the red light into a crossing car; both stop in the junction, two vehicles stop behind them",116 127 246 158,105 127 303 360
+cadp_WTy69_at39U,accident,3.8,11.0,SUV crosses the median into motorcycles and stops,100 126 258 197,100 126 258 197
+cadp_JtGyMlFpszk,accident,2.63,36.5,SUV turns into a motorcycle and stops; a replay of the same crash follows from 21 s,378 164 449 250,378 99 449 250
+cadp_7pftzwaA0iM,accident,9.96,14.2,car hits a lorry and rolls; both stop,380 170 860 300,380 170 860 300
+cadp_YtKuNIcpvlY,accident,7.5,45.5,dump lorry crashes at a junction; cars stop at the scene and a queue forms behind them,244 287 439 395,244 283 624 397
+cadp_5dwPSzpV9pw,accident,16.5,36.9,lorry hits a pickup and a car at a junction and stops,63 74 390 208,-0 74 390 209
+cadp_MxiC2UdOzE8,accident,27.3,41.5,collision in the middle of a junction; two cars stop in front of the camera,470 130 700 230,360 130 960 360
+cadp_T2PeqBcJn3E,accident,3.72,8.76,"car hits a van and flips, landing near the camera",0 237 112 323,0 181 112 323
+cadp_QIeJH4MckAA,accident,4.8,22.7,car hits a scooter and stops,266 133 389 264,259 77 389 264
+cadp_Ac4k5qc-fr0,accident,8.0,58.1,car crashes into the kerb at night and overturns,352 135 493 209,352 135 607 224
+MVI_40712_rev,stopped_vehicle,31.8,44.2,"car stopped at the lane edge; annotated tracks, checked by eye",30 369 161 476,30 369 161 476
+MVI_40904,stopped_vehicle,0.0,28.7,"police tow truck parked on the road; annotated tracks, checked by eye",430 290 700 420,430 290 700 420
+MVI_40905,stopped_vehicle,35.5,68.4,"police tow truck parked on the road; annotated tracks, checked by eye",430 300 700 430,430 300 700 430
+cadp_hw1C_QvwSrw,accident,3.8,13.9,white car hits a motorcycle at a junction and stays,301 177 442 238,301 177 442 238
+cadp_uEbscoDZhDM,accident,3.2,11.0,"bus collides with a loaded cargo truck, which overturns behind it; the bus stays",2 256 789 527,2 256 789 527
+cadp_0IPAgFHyRVI,accident,2.4,12.0,"SUV runs the light into crossing traffic, one vehicle rolls over, several end up at rest",169 104 255 173,2 70 255 173
+cadp_rrh12FY5FjI,accident,5.0,10.0,minibus hits a person on the crossing and stops,233 88 350 184,233 88 350 184
+cadp_dmwcqNAuZcM,accident,2.4,11.8,"same junction crash as 0IPAgFHyRVI, other edit",132 213 694 389,12 160 694 389
+cadp_3Xd6PxEvbNk,accident,6.5,9.5,car turning across the junction strikes a van waiting at the kerb,-0 97 109 163,-0 97 109 163
+cadp_u22EZEQVvU4,accident,5.4,11.5,car collides with a motorcycle at a turn and stops beside a waiting car,563 49 621 88,524 49 621 123
+cadp_xnuith2Kr0k,accident,2.0,15.0,car hits a motorcycle at a junction and stops in the road,293 227 449 289,293 227 449 289
+cadp_xnuith2Kr0k_b,accident,3.5,13.8,lorry overturns at a junction at night and lies across the road,224 135 303 195,224 135 303 195
+cadp_p8eC0tzGJYQ,accident,13.0,52.0,car spins into the barrier on a motorway; traffic in the next lane stops beside it,151 373 328 476,151 207 669 509
+cadp_bwW_wL4TwZg,accident,3.0,8.7,bus slews across a tunnel and stops; the bus is barely detected,94 60 188 94,94 60 188 94
+cadp_kv-u4ZiEGJA,accident,7.5,13.4,car knocks down a motorcyclist at a busy junction and stops,547 280 653 449,547 280 653 449
+cadp_isKhHc3BgvE,accident,10.8,19.9,lorry overturns on a junction and lies at the frame edge; not detected once on its side,241 23 322 143,241 23 322 143
+cadp_mOwuW8t6-GQ_b,accident,10.5,22.4,"two cars collide at a crossroads, one overturns; both stay",192 185 339 235,192 153 339 235
+cadp_pA6q7Q2EQrw,accident,4.5,15.7,car skids off a snowy street into a wall and stays,472 306 676 408,64 306 676 414
+cadp_qAlULqaVFGE,accident,13.5,21.7,car collides head-on with a school bus on a rural road; both stop,98 117 255 214,98 117 255 214
+cadp_IuHk11-Yzn0,accident,1.5,9.4,lorry runs over a motorcyclist on a crossing and stops; cars behind wait,205 35 343 149,109 24 343 149
+cadp_EN-JKUXkwPQ,accident,7.2,12.0,"pickup tips up and spills its load of pipes across the junction, then stops",197 75 297 140,59 75 333 329
+cadp_DVutb2SBnKo,accident,5.5,14.3,lorry ploughs into vehicles waiting at a light (seen from a stationary car); wreck stays,580 140 940 300,580 140 940 300
+cadp_eL5Nc7CE6nA,accident,0.9,12.2,car knocks over a motorcycle at a junction and stops,138 114 206 166,138 114 206 166
+cadp_SW_nfYjhhTY,accident,13.5,26.1,two cars collide in front of a waiting car at a rural junction; both stop,238 318 950 467,203 318 950 467
+cadp_vnBXvRYxgB0,accident,3.0,25.6,"car runs onto the corner, hits pedestrians and the light pole, and stays",310 393 412 534,0 40 412 534
+cadp_N6zJ2inqJn0,accident,6.5,11.0,two cars collide changing lanes on an arterial road and stop together,508 257 700 341,478 215 700 341
+cadp_OeanBLnjHiM,accident,42.0,83.9,lorry crashes at a signal junction and stays in the right lane; responders stop behind it,440 50 520 140,420 50 640 360
+cadp_UEXRGvWNta8,accident,5.0,12.1,"bus skids on a snowy junction, hits a car and a pole, and stops",618 327 796 472,618 251 837 472
+cadp_hT1ZPX64xlk,accident,13.0,40.0,van hits a car parked in a narrow street at night and drives off; the parked car is the one left,148 209 335 360,148 209 335 360
+cadp_5IrqZnvHUsY,stopped_vehicle,0.0,21.0,car left on the kerb of a junction at night after spinning (the impact is just before the shot); it stands for 20 s and leaves,58 128 106 164,58 128 106 164
+cadp_ieFXAiS97A0,accident,10.8,12.0,two cars collide on a wet junction at night just before the shot ends,94 206 215 271,94 206 215 271
+cadp_6WsQv9LKQDQ,accident,7.0,22.2,"lorry crosses the motorway median and hits a car, which stays at the frame edge",284 202 329 243,284 202 329 243
+cadp_nFpT2-RpAS8,accident,8.0,24.2,"taxi cuts across and hits a van, which stops by the kerb",40 87 106 136,40 87 158 136
+cadp_hcSC-HittRM,stopped_vehicle,2.2,32.7,"motorway pile-up in snow, already at rest when the shot starts",237 209 375 274,0 162 375 330
+cadp_h8R-AyCY_k4,accident,13.0,19.5,car hits a motorcycle at a junction at dusk and stops,514 344 645 410,514 344 645 410
+cadp_axVjcB30c48,stopped_vehicle,0.0,11.0,"two cars already wrecked in the road when the shot starts; police on foot, a tow truck takes one away",158 96 301 160,143 59 301 160
+cadp_HoL1qJYW4ho_b,stopped_vehicle,5.0,77.0,wrecked pickup left at a junction after the collision in the previous shot; a crowd gathers,40 225 169 327,40 225 169 327
+cadp_dcy-Srwe01Q,accident,11.4,16.0,tram crossing the street hits a car in the rain and stops,75 199 473 360,75 199 802 415
+cadp_3Xd6PxEvbNk_b,accident,5.0,19.4,two cars collide on a wet junction at night; both stop and the drivers get out,140 128 369 244,140 128 369 244
+cadp_gAUl9fitiNI,accident,3.5,17.0,"two cars collide in a side street, one mounting the pavement; both come to rest",551 124 718 192,551 124 718 192
+cadp_PF5pVn8N9wA,accident,3.0,11.2,pickup hits a motorcycle and stops in the road,354 105 593 250,354 105 593 250
+cadp_oU0PI4QqNEw,accident,6.0,47.0,car crashes into the island of a toll plaza beyond the booths; vehicles at the booths are stopped normally,365 55 456 102,365 55 456 102
+cadp_bPQ4GUk8ens,accident,10.0,15.0,"two cars collide at a junction, one rolls over; the other stops",145 319 281 412,145 319 390 536
+cadp_nsHYg3ENgk4,accident,4.0,10.0,"pickup runs the light and collides with a car, pushing both into cars waiting at the junction",328 363 657 475,1 278 673 540
+cadp_pA6q7Q2EQrw_b,accident,6.0,13.0,two cars collide on a wide square and stop together,436 324 841 465,436 324 841 465
+cadp_kwY2iWBYYT0,accident,5.5,15.5,bus runs over a motorcyclist at a roundabout and stops; motorcycles gather round,137 39 296 214,137 39 296 214
+cadp_YzocCFJIbCc,stopped_vehicle,5.5,10.4,overturned auto-rickshaw lying on a junction at night (second shot of the clip),66 115 112 147,66 115 112 147
+cadp_CQW6B89_GQM,accident,2.0,12.5,lorry crosses the central barrier of a motorway and overturns in dust; the lorry is never detected,120 150 300 260,100 140 320 270
+cadp_AuQz_-J2kzc,accident,9.5,15.1,"white car pulls out at a junction and hits a van, then stands in the junction",119 143 178 200,119 122 334 253
+cadp_L334aqEJxys,accident,5.0,10.3,car skids on a wet forecourt into a fuel station pillar and stops,247 187 516 299,247 187 516 299
+cadp_dmwcqNAuZcM_b,accident,24.0,48.7,"tanker crash far across a junction, catches fire; the wreck is never detected",440 70 700 160,420 60 720 170
+cadp_LuP-qXCZ-eY,accident,7.0,12.0,two cars collide far across a snowy junction and stay there; the queue at the near light is waiting normally,190 64 296 102,180 58 310 110
+cadp_nSK7cehJiCE,accident,4.5,9.0,van hits a child crossing the road and stops,551 214 714 356,551 214 714 356
+cadp_nSK7cehJiCE,accident,14.0,18.0,replay of the same impact at normal speed,548 219 713 364,548 219 713 364
+cadp_YSGhwU9XxuY,accident,4.0,11.1,pickup cuts across and hits a dump lorry turning at a junction; the lorry stops with its load spilled,3 100 196 224,3 100 196 224
+cadp_axVjcB30c48_b,accident,4.5,12.0,car spins across a wet avenue after hitting a motorcyclist and stops; the wreck is detected only while moving,55 105 160 155,30 100 170 165
+cadp_AJKLxHzIHYY,accident,2.5,24.0,"car hits a van at the far side of a junction at night; the van smokes, a minibus stops short of it",300 40 410 100,170 40 420 220
+cadp_AuQz_-J2kzc_b,accident,5.0,14.2,car knocks down a traffic light pole and stops on the pavement,430 182 527 299,430 182 527 299
+cadp_ztPQViol2bc,accident,6.0,10.1,car hits a pedestrian on a crossing and stops; the video zooms in while it stands,277 108 442 243,277 108 442 243
+cadp_l_eiP8sk_KQ,stopped_vehicle,0.0,63.4,"overturned lorry on the motorway hard shoulder for the whole shot, a car stopped beside it; traffic keeps moving",70 150 185 210,65 145 190 240
+cadp_651RQwxB3WA,accident,3.5,13.0,car swerves into a parked car at night; both stand together,69 60 169 90,69 60 169 90
+cadp_kwY2iWBYYT0_b,accident,4.0,20.3,jeep runs onto the pavement into a pedestrian by a wall and stays there while people gather,176 133 357 252,176 133 357 252
+cadp_3ItkjSXfP6k,accident,6.0,11.2,car runs the red light into crossing traffic; two cars end up at rest in the junction,270 142 375 185,270 142 412 185
+cadp_VNJiQoDKqAY,accident,7.0,12.8,car hits a scooter at a roundabout and stops; found while re-checking a clip that had no label,236 68 364 129,190 68 364 239
+cadp_bSZkOI7eF8k,accident,3.0,16.5,two cars collide on a roundabout at night and both stay; found while re-checking a clip that had no label,385 109 848 255,385 109 848 255
+MVI_39031_rev,wrong_way,45,57,synthetic: video plays backwards from here,,
+MVI_40712_rev,wrong_way,60,72,synthetic: video plays backwards from here,,
+MVI_39051_rev,wrong_way,32,44,synthetic: video plays backwards from here,,
+MVI_40761_rev,wrong_way,60,72,synthetic: video plays backwards from here,,
+MVI_40851_rev,wrong_way,33,45,synthetic: video plays backwards from here,,
+MVI_39361_rev,wrong_way,60,72,synthetic: video plays backwards from here,,
+MVI_40714,congestion,9.9,31.9,annotated tracks,,
+MVI_40863,congestion,1.0,60.5,annotated tracks,,
+MVI_40742,congestion,1.0,59.0,annotated tracks,,
+MVI_40904,congestion,34.1,50.8,annotated tracks,,
