@@ -250,6 +250,18 @@ def test_score_under_the_threshold_raises_nothing():
     assert rows
 
 
+def test_one_high_score_is_not_enough_when_two_steps_are_required():
+    calls = iter([0.9, 0.1, 0.9, 0.1, 0.9, 0.1] + [0.1] * 100)
+
+    def alternating(matrix):
+        return np.array([next(calls) for _ in range(len(matrix))])
+
+    rule, _ = recording_rule(alternating, threshold=0.5, confirm_steps=2)
+    assert started(simulate(crash_paths(), [rule], make_scene(), 12)) == []
+    rule, _ = recording_rule(lambda m: np.full(len(m), 0.9), threshold=0.5, confirm_steps=2)
+    assert len(started(simulate(crash_paths(), [rule], make_scene(), 12), "accident")) == 1
+
+
 def test_accident_ends_when_the_vehicle_drives_on():
     path = piecewise(
         (0, moving(100, 500, 120, 0)), (3, still(460, 500)), (6, moving(460, 500, 120, 0, 6))

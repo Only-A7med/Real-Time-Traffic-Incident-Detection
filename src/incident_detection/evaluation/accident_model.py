@@ -15,7 +15,12 @@
 
 Held-out videos are never read here.
 
+The negative sequences need their videos and cached tracks first (``negatives``): it
+writes the videos from the UA-DETRAC archive, like ``data.videos``, and caches tracks
+with the same detector and tracker as the event evaluation.
+
 Example:
+    python -m incident_detection.evaluation.accident_model negatives
     python -m incident_detection.evaluation.accident_model features
     python -m incident_detection.evaluation.accident_model train
 """
@@ -24,9 +29,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -43,6 +51,7 @@ from incident_detection.evaluation.events import (
     VideoEntry,
     boxes_overlap,
     cache_path,
+    cache_tracks,
     evaluate,
     grow_box,
     load_labels,
@@ -58,6 +67,7 @@ from incident_detection.tracking.store import TrackStore
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NEGATIVES_FILE = EVENTS_DIR / "negatives.csv"
 THRESHOLDS = (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
+CONFIRM_STEPS = (1, 2)
 FOLDS = 5
 SEED = 0
 MODEL_PARAMS = {
@@ -76,6 +86,18 @@ def negative_entries(root: Path) -> list[VideoEntry]:
         sequences = [row["sequence"] for row in csv.DictReader(handle)]
     folder = root / "videos" / "negatives"
     return [VideoEntry(s, folder / f"{s}.mp4", None, "tuning", "detrac", False) for s in sequences]
+
+
+def build_negatives(root: Path, cache_dir: Path, weights: Path, device: str) -> None:
+    """Videos and cached tracks of the negative sequences, skipping what already exists."""
+    entries = negative_entries(root)
+    missing = [e.video for e in entries if not e.path.is_file()]
+    if missing:
+        command = [sys.executable, "-m", "incident_detection.data.videos"]
+        command += ["--out", str(root / "videos" / "negatives"), "--sequences", *missing]
+        subprocess.run(command, check=True)
+    todo = [e for e in entries if not cache_path(cache_dir, e.video).is_file()]
+    cache_tracks(todo, cache_dir, weights, device, "botsort_fixed", 0.1)
 
 
 def training_entries(root: Path) -> list[VideoEntry]:
@@ -154,13 +176,14 @@ def assign_folds(groups: list[str], folds: int = FOLDS) -> dict[str, int]:
 
 
 def fold_result(
-    entries: list[VideoEntry], cache_dir: Path, model_path: Path, threshold: float
+    entries: list[VideoEntry], cache_dir: Path, model_path: Path, threshold: float, confirm: int
 ) -> dict:
-    setting = {"model_path": str(model_path), "threshold": threshold}
+    setting = {"model_path": str(model_path), "threshold": threshold, "confirm_steps": confirm}
     result, _ = evaluate(entries, load_labels(), cache_dir, {"accident": setting}, ("accident",))
     score = result["per_type"]["accident"]
     return {
         "threshold": threshold,
+        "confirm_steps": confirm,
         "labels": score["labels"],
         "detected": score["detected"],
         "false_alarms": score["false_alarms"],
@@ -188,13 +211,15 @@ def cross_validate(
             path = work / f"fold{k}.joblib"
             save_model(model, path, {})
             fold_entries = [e for e in entries if folds[group_of(e.video)] == k]
-            for threshold in THRESHOLDS:
-                job = pool.submit(fold_result, fold_entries, cache_dir, path, threshold)
+            for threshold, confirm in itertools.product(THRESHOLDS, CONFIRM_STEPS):
+                job = pool.submit(fold_result, fold_entries, cache_dir, path, threshold, confirm)
                 jobs.append((k, job))
         per_fold = [{"fold": k, **job.result()} for k, job in jobs]
     pooled = []
-    for threshold in THRESHOLDS:
-        rows = [r for r in per_fold if r["threshold"] == threshold]
+    for threshold, confirm in itertools.product(THRESHOLDS, CONFIRM_STEPS):
+        rows = [
+            r for r in per_fold if r["threshold"] == threshold and r["confirm_steps"] == confirm
+        ]
         labels = sum(r["labels"] for r in rows)
         detected = sum(r["detected"] for r in rows)
         false_alarms = sum(r["false_alarms"] for r in rows)
@@ -202,6 +227,7 @@ def cross_validate(
         pooled.append(
             {
                 "threshold": threshold,
+                "confirm_steps": confirm,
                 "labels": labels,
                 "detected": detected,
                 "recall": round(detected / labels, 3) if labels else None,
@@ -222,19 +248,21 @@ def cross_validate(
 
 
 def choose_threshold(pooled: list[dict], max_false_alarms: float) -> dict:
-    """Highest recall under the false alarm limit; the higher threshold on ties. With no
-    threshold under the limit, the one with the fewest false alarms per hour."""
+    """Highest recall under the false alarm limit, then fewest false alarms. With no
+    setting under the limit, the one with the fewest false alarms per hour."""
     allowed = [r for r in pooled if r["false_alarms_per_hour"] <= max_false_alarms]
     if allowed:
-        return max(allowed, key=lambda r: (r["recall"] or 0.0, r["threshold"]))
-    return min(pooled, key=lambda r: (r["false_alarms_per_hour"], -r["threshold"]))
+        return max(allowed, key=lambda r: (r["recall"] or 0.0, -r["false_alarms_per_hour"]))
+    return min(pooled, key=lambda r: (r["false_alarms_per_hour"], -(r["recall"] or 0.0)))
 
 
-def write_threshold(path: Path, threshold: float) -> None:
+def write_threshold(path: Path, threshold: float, confirm: int = 1) -> None:
     content = {}
     if path.is_file():
         content = load_thresholds(path)
     content["accident"] = {"threshold": threshold}
+    if confirm != 1:
+        content["accident"]["confirm_steps"] = confirm
     header = (
         "# Event thresholds selected on the tuning videos only: the accident threshold by\n"
         "# python -m incident_detection.evaluation.accident_model train, the others by\n"
@@ -248,7 +276,7 @@ def write_threshold(path: Path, threshold: float) -> None:
 def main() -> None:
     root = data_root()
     parser = argparse.ArgumentParser(description="Train the accident classifier.")
-    parser.add_argument("command", choices=["features", "train"])
+    parser.add_argument("command", choices=["negatives", "features", "train"])
     parser.add_argument("--cache-dir", type=Path, default=root / "eval" / "events" / "tracks")
     parser.add_argument("--table", type=Path, default=root / "eval" / "accident" / "rows.csv")
     parser.add_argument("--report", type=Path, default=root / "eval" / "accident" / "train.json")
@@ -256,7 +284,13 @@ def main() -> None:
     parser.add_argument("--thresholds", type=Path, default=REPO_ROOT / "configs" / "events.yaml")
     parser.add_argument("--max-false-alarms", type=float, default=15.0)
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    parser.add_argument("--weights", type=Path, default=root / "models" / "detector.pt")
+    parser.add_argument("--device", default="0")
     args = parser.parse_args()
+
+    if args.command == "negatives":
+        build_negatives(root, args.cache_dir, args.weights, args.device)
+        return
 
     entries = training_entries(root)
     if args.command == "features":
@@ -274,13 +308,14 @@ def main() -> None:
     model = make_model().fit(frame[list(FEATURES)].to_numpy(), frame["label"].to_numpy())
     extra = {
         "threshold": chosen["threshold"],
+        "confirm_steps": chosen["confirm_steps"],
         "params": MODEL_PARAMS,
         "videos": sorted(frame["video"].unique().tolist()),
         "rows": int(len(frame)),
         "positives": int(frame["label"].sum()),
     }
     save_model(model, args.model, extra)
-    write_threshold(args.thresholds, chosen["threshold"])
+    write_threshold(args.thresholds, chosen["threshold"], chosen["confirm_steps"])
     report = {
         "chosen": chosen,
         "max_false_alarms_per_hour": args.max_false_alarms,

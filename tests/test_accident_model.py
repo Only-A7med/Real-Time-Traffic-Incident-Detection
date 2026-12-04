@@ -38,7 +38,7 @@ def pooled(threshold, recall, rate):
 
 def test_threshold_with_best_recall_under_the_false_alarm_limit_is_chosen():
     rows = [pooled(0.3, 0.8, 40.0), pooled(0.5, 0.6, 12.0), pooled(0.7, 0.6, 5.0)]
-    # Equal recall: the higher threshold, which raises fewer alerts.
+    # Equal recall: the setting with fewer false alarms.
     assert choose_threshold(rows, 15.0)["threshold"] == 0.7
 
 

@@ -60,6 +60,9 @@ class AccidentSettings(RuleSettings):
     # jitter on a 16 px car reads as a large change in speed.
     min_box_height: float = 0.0
     step_s: float = 0.5
+    # Scoring steps in a row at or above the threshold before an accident is raised: a
+    # crashed vehicle stays put and keeps its score, one noisy step does not.
+    confirm_steps: int = 1
     # A raised accident lasts while its vehicle stays stopped, up to this long.
     hold_s: float = 30.0
     # Empty: models/accident_classifier.joblib under the data root.
@@ -108,6 +111,7 @@ class AccidentRule:
         self._slow = SlowTimer(self.candidate.slow_speed)
         self._next_step = float("-inf")
         self._raised: dict[int, _Raised] = {}
+        self._hits: dict[int, int] = {}
         self._present: dict[int, TrackState] = {}
         self._lost: dict[int, TrackState] = {}
         # New track id -> the lost track it continues.
@@ -162,6 +166,8 @@ class AccidentRule:
             view, gap = self._view(track)
             if is_candidate(view, now, c):
                 found.append((track, view, gap))
+        scored = {track.track_id for track, _, _ in found}
+        self._hits = {i: n for i, n in self._hits.items() if i in scored}
         if not found:
             return
         rows, partners = [], []
@@ -176,7 +182,12 @@ class AccidentRule:
         matrix = np.array([[row[f] for f in FEATURES] for row in rows], dtype=float)
         probabilities = self.scorer(matrix)
         for (track, _, _), partner, p in zip(found, partners, probabilities, strict=True):
-            if p >= s.threshold:
+            if p < s.threshold:
+                self._hits.pop(track.track_id, None)
+                continue
+            self._hits[track.track_id] = self._hits.get(track.track_id, 0) + 1
+            if self._hits[track.track_id] >= s.confirm_steps:
+                del self._hits[track.track_id]
                 key = f"track:{track.track_id}@{now:.1f}"
                 self._raised[track.track_id] = _Raised(key, partner, float(p), now)
 

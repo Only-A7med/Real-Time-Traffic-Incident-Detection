@@ -43,7 +43,7 @@ GRIDS: dict[str, dict[str, list[float]]] = {
         "max_cosine": [-0.7],
         "min_duration_s": [3.0],
         "min_box_height": [0.0, 0.04, 0.08],
-        "min_lane_cells": [0, 20],
+        "min_lane_cells": [0, 5, 10],
         "turn_deg": [0.0, 45.0],
     },
     "congestion": {"max_mean_speed": [0.2, 0.3, 0.4], "debounce_s": [10.0, 15.0]},
