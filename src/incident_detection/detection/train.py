@@ -50,6 +50,9 @@ def main() -> None:
     parser.add_argument("--batch", type=float, default=16)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--device", default="0")
+    parser.add_argument("--freeze", type=int, default=None, help="freeze the first n layers")
+    parser.add_argument("--optimizer", default="auto")
+    parser.add_argument("--lr0", type=float, default=0.01)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
 
@@ -79,6 +82,9 @@ def main() -> None:
             project=str(project),
             name=args.name,
             exist_ok=True,
+            freeze=args.freeze,
+            optimizer=args.optimizer,
+            lr0=args.lr0,
             seed=0,
             deterministic=False,
             plots=True,
@@ -97,6 +103,9 @@ def main() -> None:
                 "imgsz": args.imgsz,
                 "batch": args.batch,
                 "workers": args.workers,
+                "freeze": args.freeze,
+                "optimizer": args.optimizer,
+                "lr0": args.lr0,
                 "dataset_version": dataset_version(args.data.parent),
                 "gpu": gpu,
                 "platform": platform.platform(),
