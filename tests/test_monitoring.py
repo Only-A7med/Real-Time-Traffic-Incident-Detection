@@ -58,6 +58,38 @@ def test_monitor_flags_a_shift_but_not_the_same_distribution():
     assert shifted.drifting
 
 
+def test_a_busy_camera_is_compared_with_its_own_baseline():
+    rng = np.random.default_rng(3)
+    ref = reference(rng)  # pooled reference: about 12 vehicles per frame
+
+    def busy(frames, count):
+        for _ in range(frames):
+            n = rng.poisson(count)
+            dets = np.zeros((n, 6))
+            dets[:, 4] = rng.beta(5, 2, n)
+            dets[:, 3] = rng.uniform(0.02, 0.3, n) * 540
+            yield frame_features(dets, 540)
+
+    # A road that always carries about 30 vehicles drifts against the pooled reference...
+    pooled = DriftMonitor(ref, window_frames=300, min_frames=100)
+    for features in busy(300, 30):
+        pooled.add(features)
+    pooled.scores()
+    assert pooled.drifting
+    # ...but not against its own first frames.
+    own = DriftMonitor(ref, window_frames=300, min_frames=100, baseline_frames=300)
+    for features in busy(600, 30):
+        own.add(features)
+    scores = own.scores()
+    assert set(scores) == {"confidence", "detections_per_frame", "box_height"}
+    assert not own.drifting
+    # Half the vehicles disappearing (a blocked or moved camera) is a shift.
+    for features in busy(300, 15):
+        own.add(features)
+    assert own.scores()["detections_per_frame"] > 0.25
+    assert own.drifting
+
+
 def test_monitor_waits_for_enough_frames():
     monitor = DriftMonitor(reference(np.random.default_rng(2)), min_frames=50)
     monitor.add(frame_features(np.zeros((0, 6)), 540))

@@ -131,7 +131,11 @@ class AppConfig(_Strict):
     clips_dir: str = "${TID_DATA_ROOT}/clips"
     drift_reference: str = "${TID_DATA_ROOT}/models/drift_reference.json"
     drift_threshold: float = Field(default=0.25, gt=0)
-    drift_window_frames: int = Field(default=1500, ge=10)
+    # Traffic lights change the number of vehicles in view over a cycle of one to two
+    # minutes, so the window covers about two minutes (at 25 FPS) and the camera's own
+    # baseline, used for vehicle count and box size, about six.
+    drift_window_frames: int = Field(default=3000, ge=10)
+    drift_baseline_frames: int = Field(default=9000, ge=0)
     labelling_queue: str = "${TID_DATA_ROOT}/labelling_queue"
 
 

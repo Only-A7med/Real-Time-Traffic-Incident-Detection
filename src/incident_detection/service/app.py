@@ -76,7 +76,8 @@ class ServiceState:
         self.reference: Reference | None = None
         self.queue: LabellingQueue | None = None
         self.drift_threshold = 0.25
-        self.drift_window = 1500
+        self.drift_window = 3000
+        self.drift_baseline = 9000
 
     def on_alert(self, message: dict[str, Any]) -> None:
         if message["phase"] == "started":
@@ -94,7 +95,10 @@ class ServiceState:
         monitor = self.drift.get(camera_id)
         if monitor is None:
             monitor = DriftMonitor(
-                self.reference, self.drift_window, threshold=self.drift_threshold
+                self.reference,
+                self.drift_window,
+                threshold=self.drift_threshold,
+                baseline_frames=self.drift_baseline,
             )
             self.drift[camera_id] = monitor
         height = result.frame.image.shape[0]
@@ -145,6 +149,7 @@ def create_app(
             log.warning("no drift reference at %s; drift monitoring is off", reference_path)
         state.drift_threshold = config.drift_threshold
         state.drift_window = config.drift_window_frames
+        state.drift_baseline = config.drift_baseline_frames
         state.queue = LabellingQueue(Path(expand_env(config.labelling_queue)))
         state.store = AlertStore(expand_env(config.database))
         state.clips_dir = Path(expand_env(config.clips_dir))
@@ -262,7 +267,12 @@ def create_app(
             "threshold": state.drift_threshold,
             "reference_loaded": state.reference is not None,
             "cameras": {
-                cid: {"psi": m.last, "drifting": m.drifting, "frames": m.frames}
+                cid: {
+                    "psi": m.last,
+                    "drifting": m.drifting,
+                    "frames": m.frames,
+                    "baseline_complete": m.camera_reference is not None,
+                }
                 for cid, m in state.drift.items()
             },
             "labelling_queue_frames": state.queue.size() if state.queue else 0,
