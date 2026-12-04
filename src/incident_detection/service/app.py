@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from incident_detection.config import (
     AppConfig,
@@ -30,6 +31,10 @@ from incident_detection.config import (
 )
 from incident_detection.detection.base import Detector
 from incident_detection.events.engine import build_rules, load_thresholds, merge_thresholds
+from incident_detection.monitoring.drift import DriftMonitor, Reference, frame_features
+from incident_detection.monitoring.metrics import ServiceMetrics
+from incident_detection.monitoring.queue import LabellingQueue
+from incident_detection.pipeline.runner import FrameResult
 from incident_detection.scene.geometry import Scene
 from incident_detection.service.storage import AlertStore
 from incident_detection.service.worker import CameraWorker
@@ -66,7 +71,45 @@ class ServiceState:
         self.store: AlertStore | None = None
         self.broadcaster = Broadcaster()
         self.clips_dir = Path()
-        self.on_frame: Callable[..., None] | None = None
+        self.metrics = ServiceMetrics()
+        self.drift: dict[str, DriftMonitor] = {}
+        self.reference: Reference | None = None
+        self.queue: LabellingQueue | None = None
+        self.drift_threshold = 0.25
+        self.drift_window = 1500
+
+    def on_alert(self, message: dict[str, Any]) -> None:
+        if message["phase"] == "started":
+            self.metrics.observe_alert(message["camera_id"], message["event_type"])
+        self.broadcaster.publish(message)
+
+    def on_frame(self, camera_id: str, result: FrameResult, timestamp: float) -> None:
+        worker = self.workers.get(camera_id)
+        if worker is None:
+            return
+        dropped = worker.reader.dropped if worker.reader else 0
+        self.metrics.observe_frame(camera_id, result, worker.fps, dropped)
+        if self.reference is None:
+            return
+        monitor = self.drift.get(camera_id)
+        if monitor is None:
+            monitor = DriftMonitor(
+                self.reference, self.drift_window, threshold=self.drift_threshold
+            )
+            self.drift[camera_id] = monitor
+        height = result.frame.image.shape[0]
+        monitor.add(frame_features(result.detections, height))
+        # PSI over the whole window is recomputed every 5 seconds of video, not every frame.
+        if monitor.frames % 125 == 0:
+            for feature, value in monitor.scores().items():
+                self.metrics.drift_psi.labels(camera_id, feature).set(value)
+            self.metrics.drift_flag.labels(camera_id).set(1 if monitor.drifting else 0)
+        if monitor.drifting and self.queue is not None:
+            queued = self.queue.offer(
+                camera_id, timestamp, result.frame.image, result.detections, self.model_version
+            )
+            if queued is not None:
+                self.metrics.queue_size.set(self.queue.size())
 
 
 def default_detector(config: ModelConfig) -> Detector:
@@ -94,6 +137,15 @@ def create_app(
         model_config = load_model_config(_resolve(config.model_config_path))
         detector = (detector_factory or default_detector)(model_config)
         state.model_version = getattr(detector, "model_version", Path(model_config.weights).stem)
+        state.metrics.set_model(state.model_version)
+        reference_path = Path(expand_env(config.drift_reference))
+        if reference_path.is_file():
+            state.reference = Reference.load(reference_path)
+        else:
+            log.warning("no drift reference at %s; drift monitoring is off", reference_path)
+        state.drift_threshold = config.drift_threshold
+        state.drift_window = config.drift_window_frames
+        state.queue = LabellingQueue(Path(expand_env(config.labelling_queue)))
         state.store = AlertStore(expand_env(config.database))
         state.clips_dir = Path(expand_env(config.clips_dir))
         thresholds = load_thresholds(_resolve(config.thresholds_path))
@@ -114,7 +166,7 @@ def create_app(
                 loop=loop_sources,
                 clip_before_s=config.clip_seconds_before,
                 clip_after_s=config.clip_seconds_after,
-                on_alert=state.broadcaster.publish,
+                on_alert=state.on_alert,
                 on_frame=state.on_frame,
             )
             state.workers[scene.camera_id] = worker
@@ -195,6 +247,22 @@ def create_app(
             pass
         finally:
             state.broadcaster.clients.discard(queue)
+
+    @app.get("/metrics")
+    def metrics() -> Response:
+        return Response(generate_latest(state.metrics.registry), media_type=CONTENT_TYPE_LATEST)
+
+    @app.get("/drift")
+    def drift() -> dict[str, Any]:
+        return {
+            "threshold": state.drift_threshold,
+            "reference_loaded": state.reference is not None,
+            "cameras": {
+                cid: {"psi": m.last, "drifting": m.drifting, "frames": m.frames}
+                for cid, m in state.drift.items()
+            },
+            "labelling_queue_frames": state.queue.size() if state.queue else 0,
+        }
 
     @app.get("/")
     def dashboard() -> FileResponse:

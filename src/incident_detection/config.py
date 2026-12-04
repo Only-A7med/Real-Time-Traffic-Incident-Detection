@@ -125,6 +125,10 @@ class AppConfig(_Strict):
     clip_seconds_after: float = 5.0
     database: str = "${TID_DATA_ROOT}/service/alerts.sqlite"
     clips_dir: str = "${TID_DATA_ROOT}/clips"
+    drift_reference: str = "${TID_DATA_ROOT}/models/drift_reference.json"
+    drift_threshold: float = Field(default=0.25, gt=0)
+    drift_window_frames: int = Field(default=1500, ge=10)
+    labelling_queue: str = "${TID_DATA_ROOT}/labelling_queue"
 
 
 def load_scene(path: Path) -> SceneConfig:

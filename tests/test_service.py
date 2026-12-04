@@ -53,6 +53,8 @@ model_config_path: {model.as_posix()}
 thresholds_path: {(tmp_path / "no_thresholds.yaml").as_posix()}
 database: {(tmp_path / "alerts.sqlite").as_posix()}
 clips_dir: {(tmp_path / "clips").as_posix()}
+labelling_queue: {(tmp_path / "queue").as_posix()}
+drift_reference: {(tmp_path / "no_reference.json").as_posix()}
 clip_seconds_before: 2.0
 clip_seconds_after: 1.0
 """,
@@ -98,3 +100,9 @@ def test_service_raises_stopped_vehicle_alert_with_clip(service_config):
         assert client.get("/alerts", params={"type": "accident"}).json() == []
         assert client.get("/").status_code == 200
         assert client.get("/cameras/test_cam/snapshot").headers["content-type"] == "image/jpeg"
+
+        metrics = client.get("/metrics").text
+        assert 'tid_frames_processed_total{camera="test_cam"} 140.0' in metrics
+        assert 'tid_alerts_total{camera="test_cam",type="stopped_vehicle"} 1.0' in metrics
+        assert 'tid_model_info{version="stand-in"} 1.0' in metrics
+        assert client.get("/drift").json()["reference_loaded"] is False
