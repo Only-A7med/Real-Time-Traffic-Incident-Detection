@@ -125,6 +125,9 @@ def main() -> None:
     parser.add_argument("--e2e-frames", type=int, default=750)
     parser.add_argument("--runs", type=int, default=200)
     parser.add_argument("--skip-accuracy", action="store_true")
+    parser.add_argument(
+        "--gpu-reference", action="store_true", help="add PyTorch on the GPU at 640 for reference"
+    )
     parser.add_argument("--out", type=Path, default=root / "eval" / "runtime" / "benchmark.json")
     args = parser.parse_args()
 
@@ -139,27 +142,28 @@ def main() -> None:
     results = json.loads(args.out.read_text(encoding="utf-8")) if args.out.is_file() else {}
     results.setdefault("machine", {"cpu": cpu_name(), "target_fps": TARGET_FPS})
     rows = results.setdefault("rows", {})
-    for backend, weights in manifest.items():
-        for size in args.sizes:
-            key = f"{backend}@{size}"
-            row = rows.get(key, {"backend": backend, "image_size": size, "weights": weights})
-            detector = UltralyticsDetector(weights, image_size=size, confidence=0.1)
-            if "latency_ms_mean" not in row:
-                row.update(detector_latency(detector, frames, args.runs, warmup=20))
-            if "e2e_fps" not in row:
-                row.update(
-                    end_to_end(detector, args.video, args.scene, args.e2e_frames, thresholds)
-                )
-                row["meets_target"] = row["e2e_fps"] >= TARGET_FPS
-            if not args.skip_accuracy and "map50_95_vehicle" not in row:
-                row.update(accuracy(weights, size, args.dataset, test))
-            rows[key] = row
-            args.out.write_text(json.dumps(results, indent=2), encoding="utf-8")
-            print(
-                key,
-                {k: v for k, v in row.items() if k not in ("weights", "e2e_stage_ms")},
-                flush=True,
-            )
+    combinations = [(b, w, size, "cpu") for b, w in manifest.items() for size in args.sizes]
+    if args.gpu_reference:
+        combinations.append(("pytorch_gpu", manifest["pytorch"], 640, "0"))
+    for backend, weights, size, device in combinations:
+        key = f"{backend}@{size}"
+        row = rows.get(key, {"backend": backend, "image_size": size, "weights": weights})
+        detector = UltralyticsDetector(weights, image_size=size, confidence=0.1, device=device)
+        if "latency_ms_mean" not in row:
+            row.update(detector_latency(detector, frames, args.runs, warmup=20))
+        if "e2e_fps" not in row:
+            row.update(end_to_end(detector, args.video, args.scene, args.e2e_frames, thresholds))
+            row["meets_target"] = row["e2e_fps"] >= TARGET_FPS
+        # Accuracy does not depend on the device, so the GPU row reuses the CPU one.
+        if not args.skip_accuracy and "map50_95_vehicle" not in row and device == "cpu":
+            row.update(accuracy(weights, size, args.dataset, test))
+        rows[key] = row
+        args.out.write_text(json.dumps(results, indent=2), encoding="utf-8")
+        print(
+            key,
+            {k: v for k, v in row.items() if k not in ("weights", "e2e_stage_ms")},
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

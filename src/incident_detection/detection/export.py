@@ -1,6 +1,6 @@
 """Export the detector for CPU inference: ONNX, OpenVINO FP32 and OpenVINO INT8.
 
-INT8 quantisation is post-training (NNCF) and calibrated on about 300 validation frames,
+INT8 quantisation is post-training (NNCF) and calibrated on about 300 training frames,
 never on test frames, so the test score of the quantised model stays an honest estimate.
 
 Exports use dynamic input shapes. A 960x540 frame at image size 640 is letterboxed to
@@ -27,8 +27,8 @@ CALIBRATION_IMAGES = 300
 def export_all(weights: Path, image_size: int, data_yaml: Path, out_dir: Path) -> dict[str, str]:
     from ultralytics import YOLO
 
-    val_images = len(list((data_yaml.parent / "images" / "val").glob("*.jpg")))
-    fraction = min(1.0, CALIBRATION_IMAGES / max(val_images, 1))
+    train_images = len(list((data_yaml.parent / "images" / "train").glob("*.jpg")))
+    fraction = min(1.0, CALIBRATION_IMAGES / max(train_images, 1))
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = weights.stem
     exported: dict[str, str] = {}
@@ -40,6 +40,7 @@ def export_all(weights: Path, image_size: int, data_yaml: Path, out_dir: Path) -
             "int8": True,
             "dynamic": True,
             "data": str(data_yaml),
+            "split": "train",
             "fraction": fraction,
         },
     }
