@@ -1,19 +1,228 @@
 # Real-Time Traffic Incident Detection
 
 A computer vision system that watches fixed road camera video and raises alerts for four
-incident types: stopped vehicle, accident, wrong-way driving and congestion. It combines a
-vehicle detector fine-tuned on UA-DETRAC, multi-object tracking, rule-based event logic, a
-service with a live dashboard, and monitoring with a retraining loop. The design target is
-real-time throughput on an ordinary CPU rather than on a dedicated graphics card.
+incident types: **stopped vehicle**, **accident**, **wrong-way driving** and
+**congestion**. A vehicle detector I fine-tuned on UA-DETRAC feeds a multi-object
+tracker; rule-based event logic turns tracks into alerts; a FastAPI service runs one
+pipeline per camera, stores alerts with a short video clip and pushes them to a live
+dashboard; Prometheus metrics, a drift monitor and a labelling and retraining loop keep
+an eye on the model once it is deployed. One camera runs in real time (33 FPS end to end
+at 960x540) on a laptop CPU, without a GPU.
 
-Work in progress.
+**Where it stands:** detection, tracking, the runtime and the service work and are
+measured. The event rules work on simple scenes but raise far too many false alarms at
+busy junctions, and accident detection by hand-set rules does not work on this data;
+the numbers and their causes are below and in [docs/RESULTS.md](docs/RESULTS.md).
 
-## Documentation
+![Demo: annotated traffic video with tracked vehicles and an alert](docs/figures/demo.gif)
 
-- [Data](docs/DATA.md): sources, licences, class mapping and splits
-- [Results](docs/RESULTS.md): detector accuracy on the UA-DETRAC test set, latency and
-  error analysis
+A UA-DETRAC clip that plays backwards from 60 s, so traffic suddenly drives against the
+lane directions the system learned in its first 30 s; the wrong-way alert is the
+magenta box. The full demo (all four event types, 68 s) is built with
+`python -m incident_detection.pipeline.demo`. The clips were picked to show each event
+type and are not a measure of accuracy.
 
-## Licence
+## How it works
 
-MIT, see [LICENSE](LICENSE).
+```mermaid
+flowchart LR
+    cam[Camera or video file] --> reader[Frame reader<br/>thread, drop-oldest queue]
+    reader --> det[Detector<br/>YOLO26 nano, ONNX Runtime]
+    det --> trk[Tracker<br/>BoT-SORT]
+    trk --> store[Track store<br/>speed, heading, history]
+    store --> rules[Event rules<br/>stopped, accident,<br/>wrong way, congestion]
+    rules --> alerts[Alerts<br/>SQLite, WebSocket, MP4 clip]
+    alerts --> dash[Dashboard]
+    det --> metrics[Prometheus metrics]
+    metrics --> drift[Drift monitor<br/>PSI]
+    drift --> queue[Labelling queue]
+    queue --> ls[Label Studio]
+    ls --> retrain[Retraining]
+    retrain --> registry[MLflow model registry]
+    registry -. production model .-> det
+```
+
+- **Detection:** YOLO26 nano fine-tuned on UA-DETRAC (car, bus, van, truck), exported to
+  ONNX and run with ONNX Runtime on the CPU (OpenVINO FP32 and INT8 exports are
+  benchmarked too).
+- **Tracking:** BoT-SORT without camera motion compensation (the cameras are fixed),
+  chosen over ByteTrack and full BoT-SORT by IDF1 and speed.
+- **Events:** four rules over track kinematics. Speeds are measured in box heights per
+  second, so one set of thresholds works near and far from the camera and at any
+  resolution. Lane directions are learned from the first 30 s of traffic, so a new
+  camera needs only a road outline.
+- **Service:** FastAPI with one worker thread per camera, alerts in SQLite, live push
+  over WebSocket, an MJPEG stream and a 10 s H.264 clip per alert.
+- **Monitoring:** Prometheus metrics and a Grafana dashboard; drift in the detector's
+  outputs is measured with the Population Stability Index and triggers sampling of
+  uncertain frames for labelling; a retrained model is promoted only if it is better on
+  both the old and the new test data.
+
+The reasoning behind each part is in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Results
+
+| what | measured on | result |
+|---|---|---|
+| Vehicle detection, mAP50-95 (all classes as one) | UA-DETRAC test split, 5,625 images | **0.624** fine-tuned nano (COCO-pretrained nano without fine-tuning: 0.562) |
+| Detection by class, mAP50-95 (car, bus, van, truck) | same | 0.449 (truck only 0.228: trucks are rare in the training data) |
+| Tracking (BoT-SORT, no camera motion compensation) | 40 UA-DETRAC test sequences, 56,167 frames | MOTA 0.718, IDF1 0.794, HOTA 0.693 |
+| End to end on the CPU (Core Ultra 7 155H), 960x540 | 15 s of a test video after lane learning | **33.6 FPS** (target 20); detector alone 14.4 ms per frame |
+| Stopped vehicle, held-out videos | 4 labelled events in 15 minutes | 2 found, 20 false alarms |
+| Wrong way, held-out videos | 4 synthetic events (reversed video) | 3 found, 18 false alarms |
+| Congestion, held-out videos | 2 labelled events | 1 found, 2 false alarms |
+| Accident, held-out videos | 6 crashes in CADP clips | 1 found, 45 false alarms |
+
+Event thresholds were tuned on 13 videos and scored once on 18 held-out videos. The
+event set is small (27 labelled events, 14 of them labelled by eye and 6 synthetic), so
+the recall figures are coarse; the false alarm rates are not, and they are the main
+weakness of the system.
+
+All numbers are measured on this project's test data and machine; the full tables,
+the method behind each and an error analysis are in [docs/RESULTS.md](docs/RESULTS.md).
+
+## Quick start
+
+Requirements: Python 3.11, FFmpeg on the `PATH`, and the data described in
+[docs/DATA.md](docs/DATA.md) (UA-DETRAC is needed to train and evaluate; any road video
+is enough to run the pipeline).
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+cp .env.example .env               # set TID_DATA_ROOT
+```
+
+Run the pipeline on a video and write an annotated copy and the alerts:
+
+```bash
+python -m incident_detection.pipeline --source road.mp4 \
+    --output annotated.mp4 --alerts alerts.jsonl
+```
+
+Run the service with the dashboard at <http://127.0.0.1:8000>:
+
+```bash
+python -m incident_detection.service
+```
+
+Prometheus metrics are at `/metrics`, drift scores at `/drift`, and the API is listed at
+`/docs`.
+
+### With Docker
+
+```bash
+TID_DATA_ROOT=/path/to/traffic-data docker compose up --build
+```
+
+This starts the service (port 8000), Prometheus (9090), Grafana with a provisioned
+dashboard (3000) and MLflow (5000). **The Docker setup is untested:** Docker could not
+be installed on the machine I built this on without administrator rights. The
+Dockerfile passes `hadolint`; a test checks that the compose, Prometheus and Grafana
+files fit together and that every Grafana query uses a metric the service exports; and
+the service itself, with its `/metrics` endpoint and dashboard page, has run without
+Docker. Prometheus and Grafana themselves have not been run.
+
+## Adding a camera
+
+1. Copy a scene file from `configs/scenes/`, set `camera_id`, `source` (file path or
+   RTSP URL) and `frame_size`, and draw `road_polygon` around the carriageway.
+2. Optionally add `congestion_regions` with a `capacity`, and `stop_allowed_zones` where
+   standing vehicles are normal (bus stops, red-light queues).
+3. Lane directions are learned automatically from the first 30 s of traffic. To fix them
+   in the file instead, run
+   `python -m incident_detection.scene.calibrate --scene <file> --seconds 120`.
+4. Add the file to `scenes` in `configs/app.yaml` and restart the service.
+
+## Reproducing the results
+
+```bash
+python -m incident_detection.data.build                    # UA-DETRAC to YOLO format
+python -m incident_detection.data.densify --class-name truck --step 3
+python -m incident_detection.detection.train --model yolo26n.pt --name ft_yolo26n_frz_truck3     --data $TID_DATA_ROOT/datasets/detrac_yolo_dense/data_train_truck3.yaml     --epochs 30 --patience 30 --batch 12 --workers 4 --freeze 10 --optimizer SGD --lr0 0.002
+python -m incident_detection.evaluation.run_detection --weights <best.pt> --name <run>
+python -m incident_detection.evaluation.tracking cache && python -m incident_detection.evaluation.tracking evaluate
+python -m incident_detection.evaluation.events cache
+python -m incident_detection.evaluation.tune               # tuning videos only
+python -m incident_detection.evaluation.events evaluate --split heldout
+python -m incident_detection.detection.export              # ONNX, OpenVINO FP32 and INT8
+python -m incident_detection.evaluation.runtime --sizes 640 480
+python -m incident_detection.pipeline.demo
+```
+
+Every run logs its parameters and metrics to MLflow under `$TID_DATA_ROOT/mlruns`.
+
+## Retraining loop
+
+```bash
+python -m incident_detection.retraining.labelstudio export   # queued frames -> Label Studio tasks
+# review the tasks in Label Studio, export JSON
+python -m incident_detection.retraining.labelstudio import --export export.json
+python -m incident_detection.retraining.retrain --new-data $TID_DATA_ROOT/datasets/new_labels
+```
+
+## Project structure
+
+```
+configs/            application, model, event threshold and per-camera scene files
+dashboard/          static dashboard page (HTML, CSS, JavaScript)
+data/events/        event evaluation set: video list and labelled events
+docker/             Dockerfile, Prometheus and Grafana configuration
+docs/               data, design and results
+src/incident_detection/
+    data/           UA-DETRAC conversion and statistics
+    detection/      detector interface, training, export
+    tracking/       tracker wrapper, track store and kinematics
+    scene/          scene geometry, lane direction calibration
+    events/         the four rules and the event engine
+    pipeline/       frame reader, per-frame pipeline, clips, demo
+    service/        FastAPI service, camera workers, alert store
+    monitoring/     Prometheus metrics, drift, labelling queue
+    retraining/     Label Studio round trip, retraining, model registry
+    evaluation/     detection, tracking, event and runtime evaluation
+tests/              unit and integration tests (synthetic data, no model needed)
+```
+
+## Limitations
+
+- **False alarms at junctions.** Queues at red lights look like stopped vehicles and,
+  with overlapping boxes, like crashes; turning traffic looks like wrong-way driving.
+  On the held-out videos this gives 70 to 175 false alarms per hour for three of the
+  four event types. A real camera would be set up with `stop_allowed` zones and a road
+  polygon that leaves out the junction box; I did not do that for the held-out scenes,
+  because it would have meant tuning on them.
+- **Accident detection does not work.** Hand-set triggers (sudden deceleration, box
+  overlap, shape and heading changes) confirmed by the vehicle staying stopped find 1 of
+  6 held-out crashes. Crashes often stop the traffic around them too, which the queue
+  check reads as a queue, and some involve motorcycles, which the detector does not
+  detect. A learned classifier on track features would need far more crash footage
+  than the few CADP clips used here.
+- **Small evaluation set.** 27 labelled events in 26 minutes of video; 14 labels made by
+  eye on CADP news footage, the 6 wrong-way events made by playing videos backwards.
+- **Drift monitoring is unvalidated for false flags.** It reacts to blur and darkening,
+  but on short clips it also flags unchanged cameras; the deployed windows are longer
+  than any clip I have, so their false-flag rate is unknown. The flag only selects
+  frames for labelling.
+- **One camera per process in real time.** Three cameras on one laptop CPU run at about
+  12 FPS each, dropping half their frames; event accuracy at that rate is unmeasured.
+- **Trucks** are detected poorly (test mAP50-95 0.228), because the training data has
+  few of them.
+- **Docker untested** (see above).
+- **Pending on my side:** labelling my own generalisation set of 300 frames from
+  footage the detector never saw (prepared, with pre-annotations, see
+  [docs/LABELLING.md](docs/LABELLING.md)), and running the Docker setup.
+
+## Licence and credits
+
+Code: MIT, see [LICENSE](LICENSE).
+
+Data is not redistributed. UA-DETRAC: Wen et al., *UA-DETRAC: A New Benchmark and
+Protocol for Multi-Object Detection and Tracking*, CVIU 2020. CADP: Shah et al., *CADP:
+A Novel Dataset for CCTV Traffic Camera based Accident Analysis*, AVSS 2018, for
+non-commercial research use only. Detector built on Ultralytics YOLO26; tracking with
+Ultralytics' ByteTrack and BoT-SORT implementations. Ultralytics is licensed under
+AGPL-3.0, so a deployment that includes it, including one offered over a network, has to
+meet that licence's terms (or use an Ultralytics commercial licence), whatever the
+licence of this repository's own code. Licence details per
+dataset are in [docs/DATA.md](docs/DATA.md).
