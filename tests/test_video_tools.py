@@ -143,7 +143,10 @@ def test_runtime_measurements_with_a_stand_in_detector(tmp_path):
         "road_polygon: [[0, 0], [960, 0], [960, 540], [0, 540]]\n",
         encoding="utf-8",
     )
-    result = end_to_end(BrightBoxes(), video, scene, frames=40, thresholds={})
-    assert result["e2e_frames"] == 40
+    # The first second learns lanes and is not timed; the rest is.
+    result = end_to_end(BrightBoxes(), video, scene, frames=20, thresholds={}, calibrate_s=1.0)
+    assert result["e2e_frames"] == 20
     assert result["e2e_fps"] > 0
     assert result["frame_size"] == [960, 540]
+    with pytest.raises(ValueError, match="calibration"):
+        end_to_end(BrightBoxes(), video, scene, frames=20, thresholds={}, calibrate_s=60.0)

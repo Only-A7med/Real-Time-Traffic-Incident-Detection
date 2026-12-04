@@ -37,8 +37,19 @@ class Region:
     polygon: np.ndarray
     direction: np.ndarray | None = None
     capacity: int = 8
+    bounds: tuple[float, float, float, float] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.bounds = polygon_bounds(self.polygon)
 
     def contains(self, point: Point) -> bool:
+        # Learned lanes are a grid of up to a few hundred cells and every track is looked up
+        # in them each frame; the bounding box rejects almost all cells without the
+        # polygon test.
+        x, y = point
+        x1, y1, x2, y2 = self.bounds
+        if x < x1 or x > x2 or y < y1 or y > y2:
+            return False
         return point_in_polygon(point, self.polygon)
 
 

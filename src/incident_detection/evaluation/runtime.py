@@ -33,11 +33,12 @@ from incident_detection.evaluation.latency import cpu_name
 from incident_detection.evaluation.run_detection import build_results, predict_split
 from incident_detection.events.engine import build_rules, load_thresholds
 from incident_detection.pipeline.reader import FrameReader
-from incident_detection.pipeline.runner import Pipeline
+from incident_detection.pipeline.runner import Pipeline, StageStats
 from incident_detection.scene.geometry import Scene
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TARGET_FPS = 20.0
+CALIBRATE_S = 30.0
 
 
 def accuracy(weights: str, size: int, dataset: Path, metadata: pd.DataFrame) -> dict:
@@ -75,8 +76,19 @@ def detector_latency(
 
 
 def end_to_end(
-    detector: UltralyticsDetector, video: Path, scene_path: Path, frames: int, thresholds: dict
+    detector: UltralyticsDetector,
+    video: Path,
+    scene_path: Path,
+    frames: int,
+    thresholds: dict,
+    calibrate_s: float = CALIBRATE_S,
 ) -> dict:
+    """Frames per second of the whole pipeline once it is in its steady state.
+
+    The pipeline first learns the lane directions from ``calibrate_s`` seconds of traffic,
+    as the service does; wrong-way detection is off until then, so those frames (and the
+    one that triggers the learning) are processed but not timed.
+    """
     scene = Scene.from_config(load_scene(scene_path))
     reader = FrameReader(str(video), drop_oldest=False, resize_to=scene.frame_size)
     pipeline = Pipeline(
@@ -86,25 +98,34 @@ def end_to_end(
         frame_rate=reader.fps,
         class_names=list(CLASS_NAMES),
         draw=True,
+        calibrate_s=calibrate_s,
     )
     reader.start()
     processed = 0
-    started = time.perf_counter()
+    started: float | None = None
     try:
         for frame in reader:
             pipeline.process(frame)
+            if started is None:
+                if frame.timestamp > calibrate_s:
+                    pipeline.stats = StageStats()
+                    started = time.perf_counter()
+                continue
             processed += 1
             if processed >= frames:
                 break
     finally:
         reader.stop()
         pipeline.finish()
+    if started is None or processed == 0:
+        raise ValueError(f"{video} is shorter than the {calibrate_s} s calibration period")
     seconds = time.perf_counter() - started
     stages = pipeline.stats.summary()
     return {
         "e2e_frames": processed,
         "e2e_fps": processed / seconds,
         "e2e_stage_ms": {k: v["mean_ms"] for k, v in stages.items()},
+        "e2e_lane_cells": len(pipeline.scene.lanes),
         "frame_size": list(scene.frame_size),
     }
 

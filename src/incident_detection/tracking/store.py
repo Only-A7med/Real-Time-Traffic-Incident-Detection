@@ -35,6 +35,9 @@ class TrackState:
     history: deque[tuple[float, Box]] = field(init=False)
     classes: Counter[int] = field(default_factory=Counter)
     scores: deque[float] = field(init=False)
+    # Several rules ask for the same speeds and heights of a track within one frame; the
+    # results are kept until the next sample arrives.
+    _cache: dict[tuple, object] = field(init=False, repr=False, default_factory=dict)
 
     def __post_init__(self) -> None:
         self.history = deque(maxlen=self.max_samples)
@@ -44,6 +47,7 @@ class TrackState:
         self.history.append((timestamp, box))
         self.classes[class_id] += 1
         self.scores.append(score)
+        self._cache.clear()
 
     @property
     def class_id(self) -> int:
@@ -81,8 +85,11 @@ class TrackState:
         return samples
 
     def height(self, window_s: float = 1.0, end: float | None = None) -> float:
-        samples = self.window(window_s, end) or [self.history[-1]]
-        return float(np.median([b[3] - b[1] for _, b in samples]))
+        key = ("height", window_s, end)
+        if key not in self._cache:
+            samples = self.window(window_s, end) or [self.history[-1]]
+            self._cache[key] = float(np.median([b[3] - b[1] for _, b in samples]))
+        return self._cache[key]  # type: ignore[return-value]
 
     def velocity(self, window_s: float = 1.0, end: float | None = None) -> np.ndarray:
         """Least-squares slope of the box centre over the window, pixels per second.
@@ -90,6 +97,12 @@ class TrackState:
         A fit over all samples is far less sensitive to one jittery box than the
         difference between the first and last sample.
         """
+        key = ("velocity", window_s, end)
+        if key not in self._cache:
+            self._cache[key] = self._velocity(window_s, end)
+        return self._cache[key].copy()  # type: ignore[attr-defined]
+
+    def _velocity(self, window_s: float, end: float | None) -> np.ndarray:
         samples = self.window(window_s, end)
         if len(samples) < 2:
             return np.zeros(2)
@@ -129,7 +142,12 @@ class TrackState:
         return float(np.median([(b[2] - b[0]) / max(b[3] - b[1], 1e-6) for _, b in samples]))
 
     def median_aspect_ratio(self) -> float:
-        return float(np.median([(b[2] - b[0]) / max(b[3] - b[1], 1e-6) for _, b in self.history]))
+        key = ("median_aspect",)
+        if key not in self._cache:
+            self._cache[key] = float(
+                np.median([(b[2] - b[0]) / max(b[3] - b[1], 1e-6) for _, b in self.history])
+            )
+        return self._cache[key]  # type: ignore[return-value]
 
 
 class TrackStore:
