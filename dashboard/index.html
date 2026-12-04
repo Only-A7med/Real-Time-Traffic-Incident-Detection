@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Traffic incident detection</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Traffic incident detection</h1>
+    <div id="health" class="pill">connecting</div>
+  </header>
+  <main>
+    <section class="live">
+      <div class="toolbar">
+        <label>Camera
+          <select id="camera-select"></select>
+        </label>
+        <span id="camera-info" class="muted"></span>
+      </div>
+      <div class="stream-frame">
+        <img id="stream" alt="Live annotated stream">
+      </div>
+      <div class="clip-player" id="clip-panel" hidden>
+        <div class="toolbar">
+          <strong id="clip-title">Clip</strong>
+          <button id="clip-close" type="button">Close</button>
+        </div>
+        <video id="clip" controls playsinline></video>
+      </div>
+    </section>
+    <section class="alerts">
+      <div class="toolbar">
+        <h2>Alerts</h2>
+        <label>Camera
+          <select id="filter-camera"><option value="">all</option></select>
+        </label>
+        <label>Type
+          <select id="filter-type">
+            <option value="">all</option>
+            <option value="accident">accident</option>
+            <option value="stopped_vehicle">stopped vehicle</option>
+            <option value="wrong_way">wrong way</option>
+            <option value="congestion">congestion</option>
+          </select>
+        </label>
+      </div>
+      <ul id="alert-list"></ul>
+      <p id="no-alerts" class="muted">No alerts yet.</p>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

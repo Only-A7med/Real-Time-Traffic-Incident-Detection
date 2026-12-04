@@ -119,6 +119,7 @@ class ModelConfig(_Strict):
 class AppConfig(_Strict):
     scenes: list[str] = Field(default_factory=list)
     model_config_path: str = "configs/model.yaml"
+    thresholds_path: str = "configs/events.yaml"
     tracker: Literal["bytetrack", "botsort"] = "bytetrack"
     clip_seconds_before: float = 5.0
     clip_seconds_after: float = 5.0
