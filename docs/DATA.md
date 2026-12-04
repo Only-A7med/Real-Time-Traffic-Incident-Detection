@@ -69,6 +69,29 @@ IDs, low-resolution preview clips (20 fps) and extracted frames. I use only what
 authors publish themselves, never downloads from YouTube, and only for evaluating the
 accident rule. Its terms are non-commercial research use.
 
+## Event evaluation set
+
+No public dataset has fixed-camera footage labelled with all four event types, so I built
+a small set from what is available: `data/events/videos.csv` lists the videos and
+`data/events/annotations.csv` the labelled events (video, type, start and end in seconds
+from the start of the clip). The videos are split before any rule was run on them:
+13 for tuning thresholds and 18 held out for the reported numbers.
+
+| type | labelled events | source | how the labels were made |
+|---|---|---|---|
+| accident | 10 | CADP preview clips, one camera shot around the crash (`evaluation.shots` finds the cuts) | impact time by eye from timestamped contact sheets and frame stepping; the event lasts until the clip ends |
+| stopped vehicle | 7 | 4 CADP clips (crashed vehicle at rest), 3 UA-DETRAC sequences | CADP by eye; UA-DETRAC from the annotated tracks with the rule's definition, then checked by eye (a car stopped at the lane edge, a police tow truck parked twice) |
+| wrong-way driving | 6 | synthetic: UA-DETRAC test videos that play backwards for their last 12 s (`evaluation.event_clips`) | the reversal time; reported separately because the footage is synthetic |
+| congestion | 4 | UA-DETRAC test sequences | the annotated tracks with the rule's definition (at least 8 vehicles, mean speed under 0.3 heights per second, for 15 s) |
+
+27 events, short of the 30 I aimed for. CADP's preview clips are edited news footage:
+many are duplicates of the same crash (three IDs show one video), and most contain cuts,
+zooms and replays. Only single-camera shots with a visible impact were kept; snow
+pile-ups where the impact cannot be placed in time were left out. Labels made from
+annotated tracks share the rule's definition, so they test the detector and tracker
+feeding the rule more than the definition itself; the accident and stopped-vehicle
+labels made by eye do not have that bias.
+
 ## AI City Challenge anomaly track
 
 Access needs a request form, so it is not used. It is optional for this project.
