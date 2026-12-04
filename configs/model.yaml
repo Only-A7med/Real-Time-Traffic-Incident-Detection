@@ -1,7 +1,11 @@
+# Detector used by the pipeline and the service. The confidence threshold is low on
+# purpose: ByteTrack's second association step uses low-confidence boxes to keep tracks
+# through occlusion and applies its own higher threshold before starting a track. The
+# event evaluation and the runtime benchmark use these same values.
 backend: pytorch
 weights: ${TID_DATA_ROOT}/models/detector.pt
 image_size: 640
-confidence: 0.25
-iou: 0.5
+confidence: 0.1
+iou: 0.7
 device: cpu
 class_names: [car, bus, van, truck]
