@@ -166,6 +166,11 @@ python -m incident_detection.retraining.labelstudio import --export export.json
 python -m incident_detection.retraining.retrain --new-data $TID_DATA_ROOT/datasets/new_labels
 ```
 
+A candidate is promoted to production only if it beats the current model on both the
+UA-DETRAC test split and the new test frames. The loop has run end to end once as a
+plumbing check (the candidate was correctly not promoted), but not yet on reviewed
+labels; see [docs/DESIGN.md](docs/DESIGN.md#retraining-loop).
+
 ## Project structure
 
 ```
@@ -217,7 +222,8 @@ tests/              unit and integration tests (synthetic data, no model needed)
 - **Docker untested** (see above).
 - **Pending on my side:** labelling my own generalisation set of 300 frames from
   footage the detector never saw (prepared, with pre-annotations, see
-  [docs/LABELLING.md](docs/LABELLING.md)), and running the Docker setup.
+  [docs/LABELLING.md](docs/LABELLING.md)), a first retraining round on reviewed labels,
+  and running the Docker setup.
 
 ## Licence and credits
 

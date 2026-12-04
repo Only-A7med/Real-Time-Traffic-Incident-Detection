@@ -245,6 +245,17 @@ better on both: better on the new frames alone could mean it forgot the old came
 better on the old split alone means the new labels did not help. The service resolves the
 `production` alias at start-up.
 
+The loop has not run on reviewed labels yet, because none exist (labelling is left to
+me; see the README). It has run once end to end as a plumbing check, on a copy of the
+registry: the service's labelling queue (780 frames) was exported, the model's own boxes
+were accepted unchanged in place of a review, imported as 520 training and 260 test
+frames, and the production model was fine-tuned for one epoch. The candidate scored
+0.614 on the UA-DETRAC test split against 0.624 for the production model, so it was
+registered and not promoted, as intended. The scores on the new frames are circular
+(the labels are the current model's own boxes) and measure nothing; the queue frames
+also come from UA-DETRAC test videos, which is fine for a plumbing check and would not
+be for a real round (`$TID_DATA_ROOT/eval/retraining/smoke.json`).
+
 ## What I would change with more time
 
 - Learn lane directions continuously rather than once, so a camera that is moved recovers
