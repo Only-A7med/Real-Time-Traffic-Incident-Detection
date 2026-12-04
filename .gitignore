@@ -54,3 +54,4 @@ coverage.xml
 .idea/
 Thumbs.db
 desktop.ini
+/pytest.xml
