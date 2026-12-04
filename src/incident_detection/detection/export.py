@@ -45,13 +45,31 @@ def calibration_data(data_yaml: Path, out_dir: Path, count: int = CALIBRATION_IM
     return path
 
 
+ONNX_OPTIONS = {"format": "onnx", "simplify": True, "dynamic": True}
+
+
+def ensure_onnx(weights: Path, image_size: int, target: Path) -> Path:
+    """ONNX copy of PyTorch weights at ``target``, exported once and then reused."""
+    if not target.is_file() or target.stat().st_mtime < weights.stat().st_mtime:
+        from ultralytics import YOLO
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Ultralytics writes the export next to the weights, so export from a copy.
+        work = target.with_suffix(".pt")
+        shutil.copy2(weights, work)
+        exported = YOLO(str(work)).export(imgsz=image_size, batch=1, device="cpu", **ONNX_OPTIONS)
+        Path(exported).replace(target)
+        work.unlink()
+    return target
+
+
 def export_all(weights: Path, image_size: int, data_yaml: Path, out_dir: Path) -> dict[str, str]:
     from ultralytics import YOLO
 
     out_dir.mkdir(parents=True, exist_ok=True)
     calibration = calibration_data(data_yaml, out_dir)
     jobs = {
-        "onnx": {"format": "onnx", "simplify": True, "dynamic": True},
+        "onnx": ONNX_OPTIONS,
         "openvino_fp32": {"format": "openvino", "dynamic": True},
         "openvino_int8": {
             "format": "openvino",

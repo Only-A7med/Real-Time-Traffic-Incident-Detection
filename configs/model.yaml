@@ -9,6 +9,9 @@
 # ${TID_DATA_ROOT}/models/exported/detector_openvino_int8_int8_openvino_model on a
 # slower CPU. The backend is inferred from the file name; `backend` records it.
 backend: onnx
+# The service serves the registry's `production` version (exported to ONNX on first
+# load) and falls back to `weights` when the registry has none or cannot be reached.
+registry_model: traffic-vehicle-detector
 weights: ${TID_DATA_ROOT}/models/exported/detector_onnx.onnx
 image_size: 640
 confidence: 0.1

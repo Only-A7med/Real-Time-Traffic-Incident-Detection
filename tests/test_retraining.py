@@ -117,3 +117,31 @@ def test_registry_register_promote_and_resolve(tmp_path, monkeypatch):
     assert current.version == version
     assert current.weights.read_bytes() == b"weights"
     assert current.metrics == {"map50_95_vehicle": 0.6}
+
+
+def test_service_uses_the_production_model_in_the_configured_runtime(monkeypatch, tmp_path):
+    from incident_detection.config import ModelConfig
+    from incident_detection.detection import export, factory
+    from incident_detection.retraining import registry
+
+    weights = tmp_path / "v3.pt"
+    weights.write_bytes(b"weights")
+    version = registry.ModelVersion("detector", "3", weights, {})
+    monkeypatch.setattr(registry, "production", lambda name: version)
+    exported = []
+
+    def fake_onnx(path, size, target):
+        exported.append((path, size))
+        return target
+
+    monkeypatch.setattr(export, "ensure_onnx", fake_onnx)
+    monkeypatch.setenv("TID_DATA_ROOT", str(tmp_path))
+    base = {"weights": str(tmp_path / "fallback.onnx"), "registry_model": "detector"}
+    onnx_config = ModelConfig(backend="onnx", image_size=480, **base)
+    cached = tmp_path / "models" / "registry_cache" / "detector_v3_480.onnx"
+    assert factory.resolve_weights(onnx_config) == (cached, "detector v3")
+    assert exported == [(weights, 480)]
+    torch_config = ModelConfig(backend="pytorch", **base)
+    assert factory.resolve_weights(torch_config) == (weights, "detector v3")
+    monkeypatch.setattr(registry, "production", lambda name: None)
+    assert factory.resolve_weights(onnx_config) == (tmp_path / "fallback.onnx", "fallback")
