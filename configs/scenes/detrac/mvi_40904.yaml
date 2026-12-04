@@ -1,0 +1,13 @@
+# UA-DETRAC test sequence MVI_40904. The road band leaves out the far distance where
+# vehicles are only a few pixels tall. Lane zones are filled in by the calibration script.
+camera_id: detrac_mvi_40904
+source: ${TID_DATA_ROOT}/videos/MVI_40904.mp4
+frame_size: [960, 540]
+road_polygon: [[0, 30], [960, 30], [960, 540], [0, 540]]
+lane_zones: []
+congestion_regions:
+  - name: road
+    polygon: [[0, 30], [960, 30], [960, 540], [0, 540]]
+    capacity: 8
+stop_allowed_zones: []
+thresholds: {}
