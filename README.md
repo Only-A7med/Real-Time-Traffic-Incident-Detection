@@ -18,7 +18,7 @@ the numbers and their causes are below and in [docs/RESULTS.md](docs/RESULTS.md)
 
 A UA-DETRAC clip that plays backwards from 60 s, so traffic suddenly drives against the
 lane directions the system learned in its first 30 s; the wrong-way alert is the
-magenta box. The full demo (all four event types, 68 s) is built with
+magenta box. The full demo (all four event types, 54 s) is built with
 `python -m incident_detection.pipeline.demo`. The clips were picked to show each event
 type and are not a measure of accuracy.
 
@@ -68,12 +68,14 @@ The reasoning behind each part is in [docs/DESIGN.md](docs/DESIGN.md).
 | Detection by class, mAP50-95 (car, bus, van, truck) | same | 0.449 (truck only 0.228: trucks are rare in the training data) |
 | Tracking (BoT-SORT, no camera motion compensation) | 40 UA-DETRAC test sequences, 56,167 frames | MOTA 0.718, IDF1 0.794, HOTA 0.693 |
 | End to end on the CPU (Core Ultra 7 155H), 960x540 | 15 s of a test video after lane learning | **33.6 FPS** (target 20); detector alone 14.4 ms per frame |
-| Stopped vehicle, held-out videos | 4 labelled events in 15 minutes | 2 found, 20 false alarms |
+| Stopped vehicle, held-out videos | 4 labelled events in 15 minutes | 0 found on the right vehicle (2 alerts in the time window were about other vehicles), 20 false alarms |
 | Wrong way, held-out videos | 4 synthetic events (reversed video) | 3 found, 18 false alarms |
 | Congestion, held-out videos | 2 labelled events | 1 found, 2 false alarms |
-| Accident, held-out videos | 6 crashes in CADP clips | 1 found, 45 false alarms |
+| Accident, held-out videos | 6 crashes in CADP clips | 0 found (1 alert in the time window was a reflection), 45 false alarms |
 
-Event thresholds were tuned on 13 videos and scored once on 18 held-out videos. The
+Event thresholds were tuned on 13 videos and scored on 18 held-out videos; every alert
+credited as a detection was also checked by eye for whether it is about the right
+vehicle, because the labels have a time but no position. The
 event set is small (27 labelled events, 14 of them labelled by eye and 6 synthetic), so
 the recall figures are coarse; the false alarm rates are not, and they are the main
 weakness of the system.
@@ -151,7 +153,9 @@ python -m incident_detection.evaluation.runtime --sizes 640 480
 python -m incident_detection.pipeline.demo
 ```
 
-Every run logs its parameters and metrics to MLflow under `$TID_DATA_ROOT/mlruns`.
+Detector training and evaluation runs log their parameters and metrics to MLflow under
+`$TID_DATA_ROOT/mlruns`, which also holds the model registry; the other steps write JSON
+result files under `$TID_DATA_ROOT/eval/`.
 
 ## Retraining loop
 
@@ -193,8 +197,9 @@ tests/              unit and integration tests (synthetic data, no model needed)
   polygon that leaves out the junction box; I did not do that for the held-out scenes,
   because it would have meant tuning on them.
 - **Accident detection does not work.** Hand-set triggers (sudden deceleration, box
-  overlap, shape and heading changes) confirmed by the vehicle staying stopped find 1 of
-  6 held-out crashes. Crashes often stop the traffic around them too, which the queue
+  overlap, shape and heading changes) confirmed by the vehicle staying stopped find none
+  of the 6 held-out crashes, and the crashed vehicles at rest in those clips are not
+  found as stopped vehicles either. Crashes often stop the traffic around them too, which the queue
   check reads as a queue, and some involve motorcycles, which the detector does not
   detect. A learned classifier on track features would need far more crash footage
   than the few CADP clips used here.
@@ -205,7 +210,8 @@ tests/              unit and integration tests (synthetic data, no model needed)
   than any clip I have, so their false-flag rate is unknown. The flag only selects
   frames for labelling.
 - **One camera per process in real time.** Three cameras on one laptop CPU run at about
-  12 FPS each, dropping half their frames; event accuracy at that rate is unmeasured.
+  10.5 FPS each, dropping 58 percent of their frames; event accuracy at that rate is
+  unmeasured.
 - **Trucks** are detected poorly (test mAP50-95 0.228), because the training data has
   few of them.
 - **Docker untested** (see above).

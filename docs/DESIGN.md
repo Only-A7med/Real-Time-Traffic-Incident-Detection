@@ -27,7 +27,8 @@ Prometheus metrics --> drift monitor --> labelling queue --> retraining --> mode
 ```
 
 Each camera runs this chain in its own worker thread inside one FastAPI process. A
-detector instance is shared by all workers of a process; trackers, track stores and event
+detector instance is shared by all workers of a process, with its calls serialised by a
+lock because the Ultralytics predictor is not safe to call from two threads at once; trackers, track stores and event
 engines are per camera.
 
 ## Frame reading
@@ -65,10 +66,10 @@ UA-DETRAC test sequences (table in RESULTS.md) and chose by IDF1 and speed, beca
 event rules depend on a vehicle keeping one identity for many seconds more than on any
 single box. Full BoT-SORT estimates the camera's motion between frames with sparse
 optical flow on the whole image, which costs about 5 ms per frame. For a fixed camera
-there is no motion to compensate; without it BoT-SORT runs as fast as ByteTrack and kept
-identities slightly better than either (BoT-SORT's Kalman filter tracks box width and
-height directly rather than aspect ratio, which suits vehicles that grow as they
-approach). Re-identification by appearance is off: it needs a second network per box.
+there is no motion to compensate; without it BoT-SORT runs as fast as ByteTrack and had
+the best IDF1 and HOTA of the three, with slightly more identity switches than full
+BoT-SORT (BoT-SORT's Kalman filter tracks box width and height directly rather than
+aspect ratio, which suits vehicles that grow as they approach). Re-identification by appearance is off: it needs a second network per box.
 
 ## Track store and kinematics
 
@@ -115,6 +116,11 @@ into events with a lifecycle:
 Keeping the lifecycle out of the rules makes the rules short, testable conditions and
 makes their behaviour on flicker identical.
 
+The values below are the starting values each rule was designed with. Several were
+changed by tuning (a stopped vehicle's maximum speed 0.05, wrong way's cosine -0.7 over
+3 s, the accident overlap 0.05 and its moving window 1 s); the deployed values are in
+`configs/events.yaml` and RESULTS.md.
+
 **Stopped vehicle.** Speed below 0.1 heights per second for 10 s, with total drift under
 half a box height. A vehicle in a queue is normal, so the rule is suppressed inside
 `stop_allowed` zones, inside a congestion region that is congested, and when at least two
@@ -144,8 +150,8 @@ heights are also slow, the stop is a queue, not a crash. Candidates that share a
 are merged so that one crash is one event, and confidence grows with the number of
 distinct triggers.
 
-The first version had no queue check, and on the tuning videos it raised about 1,200
-false alarms per hour: at a junction, braking hard into a queue and then standing still
+The first version had no queue check, and on the tuning videos its best F1 was 0.037,
+almost all of it false alarms at junctions: braking hard into a queue and then standing still
 passes every other test, and the boxes of queued cars overlap in perspective. Two more
 conditions came out of the same analysis. Vehicles shorter than a set fraction of the
 frame height are ignored, because a pixel of jitter on a car 16 px tall reads as a large
@@ -160,7 +166,8 @@ false for 15 s. Both durations are the engine's debounce and end grace.
 
 The event set is split by video into a tuning part and a held-out part before any rule
 was run on it. Thresholds were changed only by looking at the tuning part; the held-out
-part was scored once with the final values. Tuning is a small grid search per rule over
+part was scored with the final values only (twice, before and after fixing how alert
+times are measured, with the same counts). Tuning is a small grid search per rule over
 the parameters that matter most for that rule, picking the setting with the best F1 on
 the tuning videos and, between equals, the one closest to the starting values. The
 final values are in `configs/events.yaml` and listed in RESULTS.md.
@@ -172,6 +179,11 @@ times would penalise the definition rather than the detection; the median delay 
 the labelled start and the alert is reported separately. Each event records both when
 its condition began (`start_ts`) and when the alert went out (`raised_ts`); the
 difference is the rule's debounce.
+
+The labels have no position, so this match is by time only and can credit an alert
+about a different vehicle, especially on CADP clips, whose labels last until the end of
+the clip. Every matched alert was therefore also checked by eye on the frame where it
+was raised (`data/events/credit_checks.csv`), and RESULTS.md reports both counts.
 
 ## Service
 

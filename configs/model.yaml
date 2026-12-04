@@ -5,7 +5,7 @@
 #
 # ONNX Runtime at 640 px: in the CPU benchmark it ties PyTorch and OpenVINO FP32 for the
 # best accuracy and is the fastest of the three (33.6 FPS end to end at 960x540).
-# OpenVINO INT8 is faster still (37.5 FPS) for 0.004 less mAP50-95; switch to
+# OpenVINO INT8 is faster still (37.5 FPS) for 0.003 less mAP50-95; switch to
 # ${TID_DATA_ROOT}/models/exported/detector_openvino_int8_int8_openvino_model on a
 # slower CPU. The backend is inferred from the file name; `backend` records it.
 backend: onnx
