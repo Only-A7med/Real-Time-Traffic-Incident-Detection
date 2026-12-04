@@ -69,6 +69,8 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "PTH", "RET", "A
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ARG"]
+# Every rule implements the same update signature; not all of them need every argument.
+"src/incident_detection/events/*" = ["ARG002"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
