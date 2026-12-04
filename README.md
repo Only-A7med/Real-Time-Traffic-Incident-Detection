@@ -10,17 +10,20 @@ an eye on the model once it is deployed. One camera runs in real time (33 FPS en
 at 960x540) on a laptop CPU, without a GPU.
 
 **Where it stands:** detection, tracking, the runtime and the service work and are
-measured. The event rules work on simple scenes but raise far too many false alarms at
-busy junctions, and accident detection by hand-set rules does not work on this data;
-the numbers and their causes are below and in [docs/RESULTS.md](docs/RESULTS.md).
+measured. Of the event rules, wrong-way detection (tested on synthetic reversals) and
+congestion detection work on simple scenes; stopped-vehicle and accident detection do
+not yet find the labelled events on the held-out videos, and every rule raises far too
+many false alarms at busy junctions. The numbers and their causes are below and in
+[docs/RESULTS.md](docs/RESULTS.md).
 
 ![Demo: annotated traffic video with tracked vehicles and an alert](docs/figures/demo.gif)
 
 A UA-DETRAC clip that plays backwards from 60 s, so traffic suddenly drives against the
 lane directions the system learned in its first 30 s; the wrong-way alert is the
 magenta box. The full demo (all four event types, 54 s) is built with
-`python -m incident_detection.pipeline.demo`. The clips were picked to show each event
-type and are not a measure of accuracy.
+`python -m incident_detection.pipeline.demo`. The clips were picked after the evaluation
+to show each event type (the two crash clips come from the tuning videos) and are not a
+measure of accuracy.
 
 ## How it works
 
@@ -65,20 +68,26 @@ The reasoning behind each part is in [docs/DESIGN.md](docs/DESIGN.md).
 | what | measured on | result |
 |---|---|---|
 | Vehicle detection, mAP50-95 (all classes as one) | UA-DETRAC test split, 5,625 images | **0.624** fine-tuned nano (COCO-pretrained nano without fine-tuning: 0.562) |
-| Detection by class, mAP50-95 (car, bus, van, truck) | same | 0.449 (truck only 0.228: trucks are rare in the training data) |
+| Detection by class, mAP50-95 (car, bus, van, truck) | same | 0.449 (truck AP50-95 only 0.228, see Limitations) |
 | Tracking (BoT-SORT, no camera motion compensation) | 40 UA-DETRAC test sequences, 56,167 frames | MOTA 0.718, IDF1 0.794, HOTA 0.693 |
 | End to end on the CPU (Core Ultra 7 155H), 960x540 | 15 s of a test video after lane learning | **33.6 FPS** (target 20); detector alone 14.4 ms per frame |
 | Stopped vehicle, held-out videos | 4 labelled events in 15 minutes | 0 found on the right vehicle (2 alerts in the time window were about other vehicles), 20 false alarms |
-| Wrong way, held-out videos | 4 synthetic events (reversed video) | 3 found, 18 false alarms |
+| Wrong way, held-out videos | 4 synthetic events (the end of a video played backwards, so all traffic reverses at once: an easy case) | 3 found, 18 false alarms |
 | Congestion, held-out videos | 2 labelled events | 1 found, 2 false alarms |
 | Accident, held-out videos | 6 crashes in CADP clips | 0 found (1 alert in the time window was a reflection), 45 false alarms |
 
 Event thresholds were tuned on 13 videos and scored on 18 held-out videos; every alert
 credited as a detection was also checked by eye for whether it is about the right
-vehicle, because the labels have a time but no position. The
-event set is small (27 labelled events, 14 of them labelled by eye and 6 synthetic), so
-the recall figures are coarse; the false alarm rates are not, and they are the main
-weakness of the system.
+vehicle, because the labels have a time but no position. The event set is small (27
+labelled events, 14 of them labelled by eye and 6 synthetic), so the recall figures are
+coarse. The false alarms are the main weakness: they are many, but concentrated in a
+few scenes (12 of the 18 wrong-way false alarms come from one junction video, and 11 of
+the 20 stopped-vehicle ones are real cars standing in the queue behind a crash).
+
+mAP50-95 is the detection average precision averaged over box-overlap thresholds from
+0.5 to 0.95; MOTA, IDF1 and HOTA are the standard multi-object tracking scores
+(detection and identity errors combined, identity consistency, and their balance). Each
+is explained in [docs/RESULTS.md](docs/RESULTS.md).
 
 All numbers are measured on this project's test data and machine; the full tables,
 the method behind each and an error analysis are in [docs/RESULTS.md](docs/RESULTS.md).
@@ -86,17 +95,22 @@ the method behind each and an error analysis are in [docs/RESULTS.md](docs/RESUL
 ## Quick start
 
 Requirements: Python 3.11, FFmpeg on the `PATH`, and the data described in
-[docs/DATA.md](docs/DATA.md) (UA-DETRAC is needed to train and evaluate; any road video
-is enough to run the pipeline).
+[docs/DATA.md](docs/DATA.md). **Trained weights are not distributed**, so the first step
+is to train the detector on UA-DETRAC (about 1.2 hours on a 4 GB laptop GPU; the
+commands are under [Reproducing the results](#reproducing-the-results)) and export it.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+source .venv/bin/activate          # Windows, Git Bash: source .venv/Scripts/activate
 pip install -e ".[dev]"
-cp .env.example .env               # set TID_DATA_ROOT
+cp .env.example .env               # set TID_DATA_ROOT (default ~/traffic-data)
+# after training: put best.pt at $TID_DATA_ROOT/models/detector.pt, then
+python -m incident_detection.detection.export   # writes the ONNX model the configuration loads
+python -m incident_detection.data.videos --sequences MVI_40701 MVI_40742 MVI_40904  # the service's cameras
 ```
 
-Run the pipeline on a video and write an annotated copy and the alerts:
+With a detector in place, any road video can be processed. Run the pipeline on a video
+and write an annotated copy and the alerts:
 
 ```bash
 python -m incident_detection.pipeline --source road.mp4 \
@@ -110,7 +124,7 @@ python -m incident_detection.service
 ```
 
 Prometheus metrics are at `/metrics`, drift scores at `/drift`, and the API is listed at
-`/docs`.
+`/docs`. The service reads `configs/app.yaml`; set `TID_APP_CONFIG` to use another file.
 
 ### With Docker
 
@@ -140,15 +154,22 @@ Docker. Prometheus and Grafana themselves have not been run.
 ## Reproducing the results
 
 ```bash
+# data: UA-DETRAC as described in docs/DATA.md; CADP clips for the event set
+python scripts/data/download_cadp.py --out $TID_DATA_ROOT/raw/cadp
 python -m incident_detection.data.build                    # UA-DETRAC to YOLO format
 python -m incident_detection.data.densify --class-name truck --step 3
 python -m incident_detection.detection.train --model yolo26n.pt --name ft_yolo26n_frz_truck3 \
     --data $TID_DATA_ROOT/datasets/detrac_yolo_dense/data_train_truck3.yaml \
     --epochs 30 --patience 30 --batch 12 --workers 4 --freeze 10 --optimizer SGD --lr0 0.002
 python -m incident_detection.evaluation.run_detection --weights <best.pt> --name <run>
+cp $TID_DATA_ROOT/runs/detect/ft_yolo26n_frz_truck3/weights/best.pt $TID_DATA_ROOT/models/detector.pt
+python -m incident_detection.retraining.registry register \
+    --weights $TID_DATA_ROOT/models/detector.pt --promote   # production model for the service
 python -m incident_detection.evaluation.tracking cache && python -m incident_detection.evaluation.tracking evaluate
+python -m incident_detection.data.videos --sequences     $(grep -rohE 'videos/MVI_[0-9]+' data/events/videos.csv configs/scenes | cut -d/ -f2 | sort -u)
+python -m incident_detection.evaluation.event_clips        # event set: CADP cuts, reversed videos
 python -m incident_detection.evaluation.events cache
-python -m incident_detection.evaluation.tune               # tuning videos only
+python -m incident_detection.evaluation.tune               # tuning videos only; rewrites configs/events.yaml
 python -m incident_detection.evaluation.events evaluate --split heldout
 python -m incident_detection.detection.export              # ONNX, OpenVINO FP32 and INT8
 python -m incident_detection.evaluation.runtime --sizes 640 480
@@ -208,21 +229,24 @@ tests/              unit and integration tests (synthetic data, no model needed)
 - **Accident detection does not work.** Hand-set triggers (sudden deceleration, box
   overlap, shape and heading changes) confirmed by the vehicle staying stopped find none
   of the 6 held-out crashes, and the crashed vehicles at rest in those clips are not
-  found as stopped vehicles either. Crashes often stop the traffic around them too, which the queue
-  check reads as a queue, and some involve motorcycles, which the detector does not
+  found as stopped vehicles either. Crashes often stop the traffic around them too,
+  which the queue check reads as a queue, and some involve motorcycles, which the detector does not
   detect. A learned classifier on track features would need far more crash footage
   than the few CADP clips used here.
 - **Small evaluation set.** 27 labelled events in 26 minutes of video; 14 labels made by
   eye on CADP news footage, the 6 wrong-way events made by playing videos backwards.
-- **Drift monitoring is unvalidated for false flags.** It reacts to blur and darkening,
-  but on short clips it also flags unchanged cameras; the deployed windows are longer
+- **Drift monitoring is unvalidated for false flags.** It reacts clearly to blur;
+  darkening could not be told apart from normal variation at the window lengths I could
+  test, and on short clips it also flags unchanged cameras; the deployed windows are longer
   than any clip I have, so their false-flag rate is unknown. The flag only selects
   frames for labelling.
 - **One camera per process in real time.** Three cameras on one laptop CPU run at about
   10.5 FPS each, dropping 58 percent of their frames; event accuracy at that rate is
   unmeasured.
-- **Trucks** are detected poorly (test mAP50-95 0.228), because the training data has
-  few of them.
+- **Trucks** are detected poorly (test AP50-95 0.228). The training data has few of
+  them, and adding more frames around the existing trucks did not help on test; the
+  selected model trades truck accuracy (0.308 in the run without the extra frames) for
+  the class-agnostic score it was selected on.
 - **Docker untested** (see above).
 - **Pending on my side:** labelling my own generalisation set of 300 frames from
   footage the detector never saw (prepared, with pre-annotations, see

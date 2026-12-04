@@ -68,8 +68,9 @@ single box. Full BoT-SORT estimates the camera's motion between frames with spar
 optical flow on the whole image, which costs about 5 ms per frame. For a fixed camera
 there is no motion to compensate; without it BoT-SORT runs as fast as ByteTrack and had
 the best IDF1 and HOTA of the three, with slightly more identity switches than full
-BoT-SORT (BoT-SORT's Kalman filter tracks box width and height directly rather than
-aspect ratio, which suits vehicles that grow as they approach). Re-identification by appearance is off: it needs a second network per box.
+BoT-SORT. Its gain over ByteTrack comes from its Kalman filter, which tracks box width
+and height directly rather than aspect ratio and so suits vehicles that grow as they
+approach. Re-identification by appearance is off: it needs a second network per box.
 
 ## Track store and kinematics
 
@@ -92,7 +93,7 @@ polygon; this removes most short-lived false detections.
 ## Scene configuration
 
 Each camera has a YAML file with a road polygon, lane zones with an expected direction,
-congestion regions with a capacity, zones where stopping is normal (`stop_allowed`), and
+congestion regions with a capacity, zones where stopping is normal (`stop_allowed_zones`), and
 per-rule threshold overrides. Setting up a camera by hand only requires the road polygon.
 Lane directions are learned: the calibration script (or the pipeline itself during its
 first 30 s) collects headings of moving tracks, splits the road into a grid of cells and
@@ -117,13 +118,15 @@ Keeping the lifecycle out of the rules makes the rules short, testable condition
 makes their behaviour on flicker identical.
 
 The values below are the starting values each rule was designed with. Several were
-changed by tuning (a stopped vehicle's maximum speed 0.05, wrong way's cosine -0.7 over
-3 s, the accident overlap 0.05 and its moving window 1 s); the deployed values are in
+changed by tuning (a stopped vehicle's maximum speed 0.05; wrong way's cosine -0.7 over
+3 s; for accidents the overlap 0.05, the moving window 1 s, the minimum box height 0.08
+of the frame height and the queue radius 12 box heights); the deployed values are in
 `configs/events.yaml` and RESULTS.md.
 
 **Stopped vehicle.** Speed below 0.1 heights per second for 10 s, with total drift under
 half a box height. A vehicle in a queue is normal, so the rule is suppressed inside
-a stop-allowed zone (`stop_allowed_zones`), inside a congestion region that is congested, and when at least two
+a zone where stopping is normal, inside a congestion region that is congested, and
+when at least two
 other slow vehicles are in the same region (a queue at a red light that does not reach
 the congestion count). The suppression is what the red-light unit test checks.
 
@@ -146,7 +149,8 @@ candidate and a confirmation step decides:
 
 A candidate is confirmed when at least one involved vehicle then stays stopped for 3 s
 **while the traffic around it does not**: if two or more other vehicles within a few box
-heights are also slow, the stop is a queue, not a crash. Candidates that share a vehicle
+heights (the queue radius: 5 at the start, 12 after tuning) are also slow, the stop is
+a queue, not a crash. Candidates that share a vehicle
 are merged so that one crash is one event, and confidence grows with the number of
 distinct triggers.
 

@@ -58,7 +58,7 @@ files pass a CRC test of every member.
   committed in `configs/splits/detrac.yaml`, and no sequence appears in two splits.
 
 Build: `python -m incident_detection.data.build` (reads the zip directly, no
-extraction). Statistics: `python -m incident_detection.data.stats`.
+extraction). Statistics: `python -m incident_detection.data.stats`, which writes [figures/dataset_stats.md](figures/dataset_stats.md).
 
 ## CADP
 

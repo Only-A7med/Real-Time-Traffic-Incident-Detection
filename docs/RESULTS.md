@@ -1,7 +1,8 @@
 # Results
 
 Measured results of the vehicle detector, the trackers, the event rules and the CPU
-runtime. Every number here comes from a saved result file: detector metrics
+runtime. Every metric here comes from a saved result file (hand checks, such as the
+eye checks of event alerts, are described where they occur): detector metrics
 (`$TID_DATA_ROOT/eval/<run>/metrics_test.json`, through
 `python -m incident_detection.evaluation.report`), training runs' `results.csv`, and the
 tracking, event and runtime files under `$TID_DATA_ROOT/eval/`, through
@@ -56,7 +57,7 @@ Three views are reported:
 - `ft_yolo26s`: small model, 50 epochs with patience 10; stopped at epoch 22, best
   epoch 12. Kept as a comparison.
 
-The first three fine-tuned runs used a batch from AutoBatch at 70 percent of GPU memory
+The runs `ft_yolo26n`, `ft_yolo26n_e30` and `ft_yolo26s` used a batch from AutoBatch at 70 percent of GPU memory
 and the optimizer Ultralytics picks (AdamW). All runs use image size 640, the standard
 Ultralytics augmentation and seed 0, and every model is scored with the weights of its
 best validation epoch.
@@ -143,11 +144,12 @@ matters; the class tables are secondary.
 Latency is one 640 px frame at batch 1 through PyTorch `predict`, the mean over 200
 real test frames after 20 warm-up frames, on an idle machine (Intel Core Ultra 7 155H,
 Windows power plan "Balanced"). "Full predict" includes pre- and post-processing.
-**These are detector-only figures:** the 33 frames per second of the nano model is the
-detector alone, not the whole pipeline. End-to-end throughput (reading, detection,
-tracking, rules and drawing) for every runtime variant is in the runtime section below.
-The latency was measured for `ft_yolo26n_e30`; the improvement runs have the same
-architecture and size, so the same cost.
+**These detector-only figures are superseded by the runtime section below**, which
+measures the deployed model in every runtime, alone and end to end (reading, detection,
+tracking, rules and drawing). They are kept because they compare nano and small, and
+were measured for `ft_yolo26n_e30`; the improvement runs have the same architecture and
+size, so the same cost. That the PyTorch detector alone and the ONNX Runtime pipeline
+both come to about 33 frames per second is a coincidence.
 Training times are not strictly comparable: `ft_yolo26n` used 6 dataloader workers,
 the others 4.
 
@@ -290,8 +292,8 @@ next to them.
 
 ## Tracking
 
-Three trackers on the 40 UA-DETRAC test sequences (56,167 frames). The detector (the
-default nano model, confidence 0.1) ran once and its output was cached, so every tracker
+Three trackers on the 40 UA-DETRAC test sequences (56,167 frames). The detector
+(`ft_yolo26n_frz_truck3`, confidence 0.1) ran once and its output was cached, so every tracker
 saw the same detections and the comparison measures association only. Boxes mostly
 inside the benchmark's ignore regions are removed from both sides; all vehicle classes
 count as one. MOTA and IDF1 match at IoU 0.5; HOTA averages over IoU 0.05 to 0.95.
@@ -322,7 +324,7 @@ state of box width and height, which follows vehicles that grow as they approach
 |---|---|---|
 | accident | 10 | CADP crash clips; impact time labelled by eye from contact sheets |
 | stopped vehicle | 7 | 4 crashed vehicles at rest in CADP clips, labelled by eye; 3 on UA-DETRAC from the annotated tracks, checked by eye |
-| wrong way | 6 | synthetic: UA-DETRAC videos that play backwards from a set time |
+| wrong way | 6 | synthetic: UA-DETRAC videos that play backwards from a set time, so all traffic reverses at once; much easier than one wrong-way car among normal traffic, so recall here is an upper bound |
 | congestion | 4 | UA-DETRAC, from the annotated tracks and the rule's definition |
 
 So 14 of the 27 labels were made by eye on CADP footage, and the 6 wrong-way events are
@@ -416,9 +418,12 @@ no size filter, 0.5 s moving window); these are time matches, not checked by eye
 | congestion | 1 of 2 | 2 |
 
 The tuned rules do not hold up on the held-out videos. With 2 to 6 labels per type the
-recall figures are coarse (one event moves recall by 17 to 50 points), but the false
-alarm rates are not a small-sample effect: 70 to 175 per hour for three of the four
-types is far from usable. Tuning cut accident false alarms from 131 to 45 on the
+recall figures are coarse (one event moves recall by 17 to 50 points). The false alarm
+rates, 70 to 175 per hour for three of the four types, are far from usable, though they
+come from 15 minutes of video and are concentrated in a few scenes: 12 of the 18
+wrong-way false alarms are on one junction video, and 11 of the 20 stopped-vehicle ones
+are real cars queued behind a crash, which a different labelling policy would count as
+correct. Tuning cut accident false alarms from 131 to 45 on the
 held-out videos, but also lost three of the four time matches the starting values had.
 The thresholds were fitted to 13 videos and do not transfer; the honest summary is that
 wrong-way and congestion detection work where the scene is simple, and accident
@@ -431,7 +436,8 @@ condition, it was checked by switching that condition off, without changing the
 thresholds; the other causes (a motorcycle, night glare, the measured mean speed) come
 from the frames and the track data.
 
-Misses (9):
+Misses (9 by time; with the eye check, the 2 stopped-vehicle and 1 accident time
+matches described above are misses too, 12 in all):
 
 | video | event | cause |
 |---|---|---|
@@ -458,7 +464,7 @@ Two patterns cover most of it. Junctions break the assumptions of all three moti
 (queues look like stops and crashes, turns look like wrong-way driving), and the
 UA-DETRAC cameras look at junctions. Distant vehicles are a few pixels tall, so their
 speed and heading are mostly noise. The scene file can exclude both (a tighter road
-polygon, stop-allowed zones (`stop_allowed_zones`) at stop lines), which is how a real camera would be set up,
+polygon, stop-allowed zones at stop lines), which is how a real camera would be set up,
 but I did not do it for the held-out scenes because that would have meant tuning on them.
 
 ## Runtime on the CPU
@@ -478,7 +484,8 @@ square. INT8 was calibrated on 300 random training frames.
   reading, detection, tracking, the four event rules with tuned thresholds, and drawing
   the annotated frame. As in the service, the first 30 s are used to learn the lane
   directions (wrong-way detection is off until then); those frames are processed but
-  not timed, and the next 375 frames (15 s) are. This is the number to compare with the
+  not timed, and the remaining 375 frames (15 s) of the video are. That is a short
+  sample of one road. This is the number to compare with the
   20 FPS target; the detector latency alone overstates what the system can do.
 
 | backend | image size | test mAP50-95 (vehicle) | test mAP50-95 (4 classes) | detector mean (ms) | p95 (ms) | end-to-end FPS at 960x540 | real time (>= 20 FPS) |
@@ -519,7 +526,9 @@ against every learned lane cell. A per-track cache of those values (cleared when
 box arrives) and a bounding-box test before each polygon test brought all four rules
 from 15.9 to 6.9 ms per frame on a replay of the same tracks (best of three runs of the
 old and new code, `$TID_DATA_ROOT/eval/runtime/rule_cost.json`), with identical event
-results on both evaluation splits. The table above is the corrected run, with lanes
+results on both evaluation splits. That replay times the rules alone on the first 750
+frames; inside the full pipeline, on the busier stretch after lane learning, they take
+9.6 ms per frame (stage table above). The table above is the corrected run, with lanes
 learned and the faster rules. After detection, the rules are still the largest cost;
 they grow with the number of vehicles (the accident rule compares pairs), so a crowded
 junction will be slower than this road.
@@ -538,9 +547,10 @@ answered. In a first run of about ten minutes 24 of the 25 stored alerts got the
 last one was raised less than 5 s before I stopped the service, so its clip was never
 finished.
 
-That first run also showed a bug: the log had the ONNX model loading three times.
-Ultralytics keeps per-call state in its predictor and is not safe to call from several
-threads at once, and the three camera threads were doing exactly that. Calls to the
+That first run also showed a bug: the log had the ONNX model loading three times,
+although only one detector was built. Ultralytics keeps per-call state in its predictor
+and sets it up again when calls overlap, so it is not safe to call from several threads
+at once, and the three camera threads were doing exactly that. Calls to the
 shared detector are now serialised by a lock (a test checks that two predictions never
 overlap). Measured after the fix, over 180 s after about a minute of warm-up
 (`$TID_DATA_ROOT/eval/service/throughput.json`, from two scrapes of `/metrics`):
@@ -596,7 +606,7 @@ it means the flag is not an alarm to show an operator.
 In order of what I expect to help most:
 
 1. **Set up the scenes properly.** Most false alarms come from junction boxes and from
-   vehicles a few pixels tall. Per-camera stop-allowed zones (`stop_allowed_zones`) at stop lines and a road
+   vehicles a few pixels tall. Per-camera stop-allowed zones at stop lines and a road
    polygon that leaves out the junction and the far distance are what a real deployment
    would have, and they need no new code; they need an evaluation set with its own
    held-out cameras to measure the effect honestly.

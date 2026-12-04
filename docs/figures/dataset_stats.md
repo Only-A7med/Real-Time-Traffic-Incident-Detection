@@ -30,4 +30,4 @@
 | val | 26.6 | 50.1 | 120.5 | 401.0 | 21.7% |
 | test | 28.7 | 51.1 | 119.7 | 472.8 | 17.7% |
 
-![Dataset statistics](figures/dataset_stats.png)
+![Dataset statistics](dataset_stats.png)
