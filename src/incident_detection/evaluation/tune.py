@@ -25,6 +25,7 @@ from incident_detection.config import data_root
 from incident_detection.evaluation.events import evaluate, load_labels, load_videos
 from incident_detection.events.accident import AccidentSettings
 from incident_detection.events.congestion import CongestionSettings
+from incident_detection.events.engine import load_thresholds
 from incident_detection.events.stopped import StoppedVehicleSettings
 from incident_detection.events.wrong_way import WrongWaySettings
 
@@ -33,10 +34,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 GRIDS: dict[str, dict[str, list[float]]] = {
     "stopped_vehicle": {"max_speed": [0.05, 0.1, 0.15], "min_duration_s": [5.0, 8.0, 10.0]},
     "wrong_way": {"max_cosine": [-0.3, -0.5, -0.7], "min_duration_s": [1.0, 2.0, 3.0]},
+    # A first pass over min_box_height 0.0-0.06, moving_window_s 0.5-1.0, queue_radius 5-8
+    # and collision_iou 0.05-0.1 peaked at its edge with collision_iou 0.05; this second
+    # pass continues past that edge.
     "accident": {
-        "decel_drop": [0.6, 0.7, 0.8],
-        "confirm_s": [2.0, 3.0, 4.0],
-        "collision_iou": [0.05, 0.1],
+        "min_box_height": [0.06, 0.08, 0.1],
+        "moving_window_s": [1.0, 1.5],
+        "queue_radius": [8.0, 12.0],
+        "collision_iou": [0.05],
     },
     "congestion": {"max_mean_speed": [0.2, 0.3, 0.4], "debounce_s": [10.0, 15.0]},
 }
@@ -96,8 +101,12 @@ def main() -> None:
 
     entries = [e for e in load_videos() if e.split == "tuning"]
     labels = load_labels()
-    chosen: dict[str, dict[str, float]] = {}
+    # Rules not tuned in this run keep their current values and report entries.
+    chosen = {r: v for r, v in load_thresholds(args.out).items() if r not in args.rules}
     report = {}
+    if args.report.is_file():
+        previous = json.loads(args.report.read_text(encoding="utf-8"))
+        report = {r: v for r, v in previous.items() if r not in args.rules}
     for rule in args.rules:
         setting, rows = tune_rule(rule, entries, labels, args.cache_dir, args.workers)
         changed = {k: v for k, v in setting.items() if v != DEFAULTS[rule][k]}

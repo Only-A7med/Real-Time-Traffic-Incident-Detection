@@ -138,10 +138,19 @@ candidate and a confirmation step decides:
   (a vehicle on its side or spinning);
 - abnormal heading: a moving vehicle points more than 60 degrees away from its lane.
 
-A candidate is confirmed when at least one involved vehicle then stays stopped for 3 s;
-candidates that share a vehicle are merged so that one crash is one event, and confidence
-grows with the number of distinct triggers. The confirmation is what separates a crash
-from hard braking in traffic.
+A candidate is confirmed when at least one involved vehicle then stays stopped for 3 s
+**while the traffic around it does not**: if two or more other vehicles within a few box
+heights are also slow, the stop is a queue, not a crash. Candidates that share a vehicle
+are merged so that one crash is one event, and confidence grows with the number of
+distinct triggers.
+
+The first version had no queue check, and on the tuning videos it raised about 1,200
+false alarms per hour: at a junction, braking hard into a queue and then standing still
+passes every other test, and the boxes of queued cars overlap in perspective. Two more
+conditions came out of the same analysis. Vehicles shorter than a set fraction of the
+frame height are ignored, because a pixel of jitter on a car 16 px tall reads as a large
+change of speed. And a sudden deceleration must follow sustained motion, measured over a
+longer window than the drop itself. All three are parameters tuned like the others.
 
 **Congestion.** Per congestion region: at least `capacity` vehicles and a mean speed
 below 0.3 heights per second, sustained for 15 s; it ends when the condition has been

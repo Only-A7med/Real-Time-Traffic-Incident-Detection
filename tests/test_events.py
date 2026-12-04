@@ -4,7 +4,7 @@ from typing import ClassVar
 import numpy as np
 import pytest
 
-from incident_detection.events.accident import AccidentRule
+from incident_detection.events.accident import AccidentRule, AccidentSettings
 from incident_detection.events.base import RuleSettings, RuleSignal
 from incident_detection.events.congestion import CongestionRule
 from incident_detection.events.engine import EventEngine, build_rules, merge_thresholds
@@ -205,6 +205,28 @@ def test_hard_braking_that_drives_on_is_not_an_accident():
         (0, moving(100, 500, 120, 0)), (3, still(460, 500)), (4.5, moving(460, 500, 120, 0, 4.5))
     )
     assert started(simulate({1: path}, [AccidentRule()], make_scene(), 12)) == []
+
+
+def test_hard_braking_into_a_queue_is_not_an_accident():
+    # Track 1 brakes hard behind two vehicles already waiting at a red light.
+    path = piecewise((0, moving(100, 500, 120, 0)), (3, still(460, 500)))
+    queue = {2: still(540, 500), 3: still(620, 500)}
+    updates = simulate({1: path, **queue}, [AccidentRule()], make_scene(), 12)
+    assert started(updates, "accident") == []
+
+
+def test_braking_hard_and_stopping_alone_is_an_accident():
+    path = piecewise((0, moving(100, 500, 120, 0)), (3, still(460, 500)))
+    passing = {2: moving(100, 300, 120, 0), 3: moving(900, 400, -120, 0)}
+    updates = simulate({1: path, **passing}, [AccidentRule()], make_scene(), 12)
+    assert len(started(updates, "accident")) == 1
+
+
+def test_small_distant_vehicles_are_ignored_by_the_accident_rule():
+    path = piecewise((0, moving(100, 500, 120, 0)), (3, still(460, 500)))
+    # 108 px in the 1080 px test frame, taller than the 40 px boxes.
+    rule = AccidentRule(AccidentSettings(min_box_height=0.1))
+    assert started(simulate({1: path}, [rule], make_scene(), 12), "accident") == []
 
 
 def test_gradual_stop_in_traffic_is_not_an_accident():

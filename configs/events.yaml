@@ -1,3 +1,13 @@
-# Global event rule thresholds. Anything not listed keeps the default in the rule's
-# settings class; a scene file's thresholds override these per camera.
-thresholds: {}
+# Event thresholds tuned on the tuning videos (python -m incident_detection.evaluation.tune).
+# Only values that differ from the rule defaults are listed.
+thresholds:
+  stopped_vehicle:
+    max_speed: 0.05
+  wrong_way:
+    max_cosine: -0.7
+    min_duration_s: 3.0
+  accident:
+    min_box_height: 0.08
+    moving_window_s: 1.0
+    queue_radius: 12.0
+    collision_iou: 0.05
