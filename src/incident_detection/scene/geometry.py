@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from incident_detection.config import SceneConfig
+
+if TYPE_CHECKING:
+    from incident_detection.scene.memory import SceneMemory
 
 Point = tuple[float, float]
 
@@ -62,6 +66,9 @@ class Scene:
     congestion: list[Region] = field(default_factory=list)
     stop_allowed: list[Region] = field(default_factory=list)
     thresholds: dict[str, dict[str, float]] = field(default_factory=dict)
+    # Normal-stopping zones and junctions learned while the camera runs; the event engine
+    # creates and updates it.
+    memory: SceneMemory | None = None
 
     @classmethod
     def from_config(cls, config: SceneConfig) -> Scene:

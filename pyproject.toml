@@ -33,6 +33,7 @@ dependencies = [
     "prometheus-client>=0.21",
     "pandas>=2.2",
     "scipy>=1.11",
+    "scikit-learn>=1.5",
     "matplotlib>=3.9",
     "motmetrics>=1.4",
     "gdown>=5.2",

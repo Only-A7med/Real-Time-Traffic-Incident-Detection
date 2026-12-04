@@ -3,6 +3,12 @@
 A signal must persist for the rule's debounce time before an event starts, the event
 ends once the signal has been absent for the end grace time, and the same key cannot
 start the same event type again within the cooldown.
+
+Stopped-vehicle and accident events that are close in space and time are one incident:
+a crash usually produces an accident event, stopped-vehicle events for the vehicles
+involved and a queue behind them. Only the first event of an incident raises an alert;
+later ones are attached to it, and an accident joining a stopped-vehicle incident
+upgrades that incident to an accident.
 """
 
 from __future__ import annotations
@@ -21,15 +27,18 @@ from incident_detection.events.base import (
     EventRule,
     RuleSignal,
     track_point,
+    union_box,
     with_overrides,
 )
 from incident_detection.events.congestion import CongestionRule, CongestionSettings
 from incident_detection.events.stopped import StoppedVehicleRule, StoppedVehicleSettings
 from incident_detection.events.wrong_way import WrongWayRule, WrongWaySettings
 from incident_detection.scene.geometry import Scene
+from incident_detection.scene.memory import SceneMemory
 from incident_detection.tracking.store import TrackState
 
-Phase = Literal["started", "updated", "ended"]
+# "upgraded": an alerted incident changed type because a more serious event joined it.
+Phase = Literal["started", "updated", "upgraded", "ended"]
 
 # Tracks younger than this are too noisy for any rule (ARCHITECTURE.md).
 MIN_TRACK_AGE_S = 1.0
@@ -37,6 +46,13 @@ MIN_TRACK_AGE_S = 1.0
 # A pending signal may drop out for this long (a missed detection, a count dipping by
 # one) without restarting its debounce clock.
 PENDING_GAP_S = 1.0
+
+# Event types grouped into incidents, most severe last.
+INCIDENT_TYPES = ("stopped_vehicle", "accident")
+# An event joins an incident whose events were active up to this long ago...
+INCIDENT_GAP_S = 20.0
+# ...and whose area, grown by this fraction of its size on each side, touches its own.
+INCIDENT_MARGIN = 0.5
 
 
 @dataclass(frozen=True)
@@ -56,6 +72,23 @@ class _Pending:
 class _Active:
     event: Event
     last_seen: float
+
+
+@dataclass
+class _Incident:
+    primary: Event
+    box: tuple[float, float, float, float]
+    track_ids: set[int]
+    last_active: float
+
+
+def _grown(box: tuple[float, float, float, float], margin: float):
+    w, h = box[2] - box[0], box[3] - box[1]
+    return (box[0] - margin * w, box[1] - margin * h, box[2] + margin * w, box[3] + margin * h)
+
+
+def _touch(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
 
 
 def build_rules(
@@ -104,10 +137,48 @@ class EventEngine:
         self.scene = scene
         self.rules = rules
         self.camera_id = camera_id or scene.camera_id
+        if scene.memory is None:
+            scene.memory = SceneMemory(scene.frame_size)
         self._pending: dict[tuple[str, str], _Pending] = {}
         self._active: dict[tuple[str, str], _Active] = {}
         self._cooldown_until: dict[tuple[str, str], float] = {}
+        self._incidents: list[_Incident] = []
         self.finished: list[Event] = []
+
+    def _join_incident(self, event: Event, now: float) -> EventUpdate | None:
+        """Attach ``event`` to an open incident it belongs to, or open a new one. Returns
+        the update to emit: the new alert, or the upgraded incident, or None."""
+        if event.event_type not in INCIDENT_TYPES:
+            return EventUpdate("started", event)
+        self._incidents = [i for i in self._incidents if now - i.last_active <= INCIDENT_GAP_S]
+        for incident in self._incidents:
+            shared = incident.track_ids & set(event.track_ids)
+            near = _touch(_grown(incident.box, INCIDENT_MARGIN), event.region)
+            if not (shared or near):
+                continue
+            event.incident_id = incident.primary.event_id
+            event.alerted = False
+            incident.box = union_box([incident.box, event.region])
+            incident.track_ids |= set(event.track_ids)
+            incident.last_active = now
+            primary = incident.primary
+            rank = INCIDENT_TYPES.index
+            if rank(event.event_type) > rank(primary.event_type):
+                primary.details["upgraded_from"] = primary.event_type
+                primary.event_type = event.event_type
+                primary.confidence = max(primary.confidence, event.confidence)
+                return EventUpdate("upgraded", primary)
+            return None
+        event.incident_id = event.event_id
+        self._incidents.append(_Incident(event, event.region, set(event.track_ids), now))
+        return EventUpdate("started", event)
+
+    def _touch_incident(self, event: Event, now: float) -> None:
+        for incident in self._incidents:
+            if incident.primary.event_id == event.incident_id:
+                incident.last_active = now
+                incident.box = union_box([incident.box, event.region])
+                incident.track_ids |= set(event.track_ids)
 
     @property
     def active_events(self) -> list[Event]:
@@ -120,6 +191,8 @@ class EventEngine:
 
     def update(self, now: float, tracks: list[TrackState]) -> list[EventUpdate]:
         eligible = self.eligible(tracks)
+        if self.scene.memory is not None:
+            self.scene.memory.update(now, eligible)
         updates: list[EventUpdate] = []
         seen: set[tuple[str, str]] = set()
         settings = {rule.name: rule.settings for rule in self.rules}
@@ -135,8 +208,13 @@ class EventEngine:
                     event.confidence = max(event.confidence, signal.confidence)
                     event.region = signal.region
                     event.track_ids = sorted(set(event.track_ids) | set(signal.track_ids))
+                    upgraded = event.details.get("upgraded_from")
                     event.details = dict(signal.details)
-                    updates.append(EventUpdate("updated", event))
+                    if upgraded:
+                        event.details["upgraded_from"] = upgraded
+                    self._touch_incident(event, now)
+                    if event.alerted:
+                        updates.append(EventUpdate("updated", event))
                     continue
                 if now < self._cooldown_until.get(key, float("-inf")):
                     continue
@@ -158,10 +236,13 @@ class EventEngine:
                         confidence=signal.confidence,
                         details=dict(signal.details),
                         raised_ts=now,
+                        raised_region=signal.region,
                     )
                     self._active[key] = _Active(event, now)
                     del self._pending[key]
-                    updates.append(EventUpdate("started", event))
+                    update = self._join_incident(event, now)
+                    if update is not None:
+                        updates.append(update)
 
         for key in [k for k, p in self._pending.items() if now - p.last_seen > PENDING_GAP_S]:
             del self._pending[key]
@@ -174,7 +255,8 @@ class EventEngine:
             self._cooldown_until[key] = now + rule_settings.cooldown_s
             self.finished.append(active.event)
             del self._active[key]
-            updates.append(EventUpdate("ended", active.event))
+            if active.event.alerted:
+                updates.append(EventUpdate("ended", active.event))
         return updates
 
     def close(self) -> list[EventUpdate]:
@@ -184,6 +266,7 @@ class EventEngine:
             active.event.end_ts = active.last_seen
             self.finished.append(active.event)
             del self._active[key]
-            updates.append(EventUpdate("ended", active.event))
+            if active.event.alerted:
+                updates.append(EventUpdate("ended", active.event))
         self._pending.clear()
         return updates

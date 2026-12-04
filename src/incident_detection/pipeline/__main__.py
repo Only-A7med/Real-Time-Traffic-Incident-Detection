@@ -112,7 +112,7 @@ def main() -> None:
             if alerts is not None:
                 alerts.write(result.updates)
             for update in result.updates:
-                if update.phase in ("started", "ended"):
+                if update.phase in ("started", "upgraded", "ended"):
                     event = update.event
                     print(
                         f"[{frame.timestamp:7.2f}s] {update.phase} {event.event_type} "

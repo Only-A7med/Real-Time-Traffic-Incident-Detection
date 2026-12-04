@@ -4,15 +4,19 @@ from typing import ClassVar
 import numpy as np
 import pytest
 
-from incident_detection.events.accident import AccidentRule, AccidentSettings
+from incident_detection.events.accident import AccidentRule, AccidentSettings, load_scorer
+from incident_detection.events.accident_features import FEATURES
 from incident_detection.events.base import RuleSettings, RuleSignal
 from incident_detection.events.congestion import CongestionRule
 from incident_detection.events.engine import EventEngine, build_rules, merge_thresholds
-from incident_detection.events.stopped import StoppedVehicleRule
-from incident_detection.events.wrong_way import WrongWayRule
+from incident_detection.events.stopped import StoppedVehicleRule, StoppedVehicleSettings
+from incident_detection.events.wrong_way import WrongWayRule, WrongWaySettings
 from incident_detection.scene.geometry import Region
 from incident_detection.tracking.store import TrackStore
+from incident_detection.tracking.tracker import TrackedBox
 from tests.synthetic import (
+    FPS,
+    box_at,
     make_scene,
     moving,
     piecewise,
@@ -65,6 +69,23 @@ def test_slow_creep_over_the_displacement_limit_is_not_stopped():
     # 0.8 heights, more than the 0.5-height displacement limit.
     updates = simulate({1: moving(500, 500, 0.08 * H, 0)}, [StoppedVehicleRule()], make_scene(), 20)
     assert started(updates) == []
+
+
+def test_small_distant_stopped_vehicle_is_not_judged():
+    # 40 px boxes are 3.7% of the 1080 px test frame.
+    rule = StoppedVehicleRule(StoppedVehicleSettings(min_box_height=0.05))
+    assert started(simulate({1: still(500, 500)}, [rule], make_scene(), 15)) == []
+
+
+@pytest.mark.parametrize("centre", [(25, 500), (1900, 500), (500, 15)])
+def test_stopped_vehicle_cut_off_at_a_side_or_top_edge_is_not_judged(centre):
+    rule = StoppedVehicleRule(StoppedVehicleSettings(edge_margin=0.01))
+    assert started(simulate({1: still(*centre)}, [rule], make_scene(), 15)) == []
+
+
+def test_stopped_vehicle_at_the_bottom_edge_is_still_judged():
+    rule = StoppedVehicleRule(StoppedVehicleSettings(edge_margin=0.01))
+    assert len(started(simulate({1: still(500, 1055)}, [rule], make_scene(), 15))) == 1
 
 
 def test_stop_allowed_zone_suppresses_stopped_vehicle():
@@ -180,67 +201,124 @@ def test_stopped_vehicles_in_a_jam_raise_congestion_only():
 # Accident
 
 
-def test_collision_with_a_stopped_vehicle_raises_accident():
+def recording_rule(scorer=None, **settings):
+    """An accident rule with an injected scorer that keeps every candidate row it scores."""
+    rows: list[tuple[float, int, dict, int | None]] = []
+    rule = AccidentRule(
+        AccidentSettings(**settings),
+        scorer=scorer or (lambda m: np.zeros(len(m))),
+        recorder=lambda now, track, row, partner: rows.append((now, track.track_id, row, partner)),
+    )
+    return rule, rows
+
+
+def crash_paths():
     # Track 1 drives at 3 heights per second into track 2 and both stay where they are.
     contact = 570.0
     path = piecewise((0, moving(100, 500, 120, 0)), ((contact - 100) / 120, still(contact, 500)))
-    updates = simulate({1: path, 2: still(600, 500)}, [AccidentRule()], make_scene(), 12)
-    events = started(updates, "accident")
+    return {1: path, 2: still(600, 500)}
+
+
+def test_vehicle_that_stops_after_a_collision_is_scored_with_its_partner():
+    rule, rows = recording_rule()
+    simulate(crash_paths(), [rule], make_scene(), 12)
+    first = [r for r in rows if r[1] == 1]
+    assert first, "the stopping vehicle must become a candidate"
+    _, _, row, partner = first[0]
+    assert partner == 2
+    assert row["partner_iou"] > 0.1
+    assert row["speed_before"] > 2.0
+    assert row["drop_ratio"] > 0.8
+    assert all(r[1] != 2 for r in rows)  # track 2 never moved, so it is never a candidate
+
+
+def test_accident_is_raised_when_the_classifier_score_reaches_the_threshold():
+    def scorer(matrix):
+        return np.where(matrix[:, FEATURES.index("partner_iou")] > 0.1, 0.9, 0.1)
+
+    rule, _ = recording_rule(scorer, threshold=0.5)
+    events = started(simulate(crash_paths(), [rule], make_scene(), 12), "accident")
     assert len(events) == 1
-    assert 1 in events[0].track_ids
-    assert "collision" in events[0].details["triggers"]
+    assert events[0].track_ids == [1, 2]
+    assert events[0].details["partner"] == 2
+    assert events[0].confidence == pytest.approx(0.9)
 
 
-def test_rollover_raises_accident_with_shape_trigger():
-    path = piecewise((0, moving(100, 500, 80, 0)), (4, still(420, 500)))
-    aspects = {1: lambda t: 1.5 if t < 4 else 0.5}
-    updates = simulate({1: path}, [AccidentRule()], make_scene(), 10, aspects=aspects)
-    events = started(updates, "accident")
-    assert len(events) == 1
-    assert "abnormal_shape" in events[0].details["triggers"]
+def test_score_under_the_threshold_raises_nothing():
+    rule, rows = recording_rule(lambda m: np.full(len(m), 0.4), threshold=0.5)
+    assert started(simulate(crash_paths(), [rule], make_scene(), 12)) == []
+    assert rows
 
 
-def test_hard_braking_that_drives_on_is_not_an_accident():
+def test_accident_ends_when_the_vehicle_drives_on():
     path = piecewise(
-        (0, moving(100, 500, 120, 0)), (3, still(460, 500)), (4.5, moving(460, 500, 120, 0, 4.5))
+        (0, moving(100, 500, 120, 0)), (3, still(460, 500)), (6, moving(460, 500, 120, 0, 6))
     )
-    assert started(simulate({1: path}, [AccidentRule()], make_scene(), 12)) == []
+    rule, _ = recording_rule(lambda m: np.ones(len(m)))
+    engine_updates = simulate({1: path}, [rule], make_scene(), 20)
+    events = started(engine_updates, "accident")
+    assert len(events) == 1
+    ended = [u.event for u in engine_updates if u.phase == "ended"]
+    assert ended and ended[0].end_ts < 8.0
 
 
-def test_hard_braking_into_a_queue_is_not_an_accident():
-    # Track 1 brakes hard behind two vehicles already waiting at a red light.
+def test_moving_and_never_moving_vehicles_are_not_candidates():
+    paths = {1: moving(100, 500, 80, 0), 2: moving(100, 600, 80, 0), 3: still(900, 300)}
+    rule, rows = recording_rule()
+    simulate(paths, [rule], make_scene(), 10)
+    assert rows == []
+
+
+def test_braking_into_a_queue_is_described_as_not_heading_it():
     path = piecewise((0, moving(100, 500, 120, 0)), (3, still(460, 500)))
     queue = {2: still(540, 500), 3: still(620, 500)}
-    updates = simulate({1: path, **queue}, [AccidentRule()], make_scene(), 12)
-    assert started(updates, "accident") == []
+    rule, rows = recording_rule()
+    simulate({1: path, **queue}, [rule], make_scene(), 8)
+    row = next(r[2] for r in rows if r[1] == 1)
+    assert row["queue_head"] == 0.0
+    assert row["slow_neighbour_share"] == 1.0
 
 
-def test_braking_hard_and_stopping_alone_is_an_accident():
+def test_vehicle_stopping_alone_heads_no_queue():
     path = piecewise((0, moving(100, 500, 120, 0)), (3, still(460, 500)))
-    passing = {2: moving(100, 300, 120, 0), 3: moving(900, 400, -120, 0)}
-    updates = simulate({1: path, **passing}, [AccidentRule()], make_scene(), 12)
-    assert len(started(updates, "accident")) == 1
+    rule, rows = recording_rule()
+    simulate({1: path}, [rule], make_scene(), 8)
+    row = next(r[2] for r in rows if r[1] == 1)
+    assert row["queue_head"] == 1.0
+    assert row["neighbours"] == 0.0
+    assert row["partner_iou"] == 0.0
 
 
-def test_small_distant_vehicles_are_ignored_by_the_accident_rule():
+def test_small_distant_vehicles_are_not_scored():
     path = piecewise((0, moving(100, 500, 120, 0)), (3, still(460, 500)))
     # 108 px in the 1080 px test frame, taller than the 40 px boxes.
-    rule = AccidentRule(AccidentSettings(min_box_height=0.1))
-    assert started(simulate({1: path}, [rule], make_scene(), 12), "accident") == []
+    rule, rows = recording_rule(min_box_height=0.1)
+    simulate({1: path}, [rule], make_scene(), 8)
+    assert rows == []
 
 
-def test_gradual_stop_in_traffic_is_not_an_accident():
-    def slowing(t: float):
-        if t < 5:
-            return (100 + 120 * (t - t * t / 10), 500)
-        return (100 + 120 * 2.5, 500)
-
-    assert started(simulate({1: slowing}, [AccidentRule()], make_scene(), 15)) == []
+def test_without_a_model_file_the_rule_raises_nothing(tmp_path):
+    rule = AccidentRule(AccidentSettings(model_path=str(tmp_path / "missing.joblib")))
+    assert rule.scorer is None
+    assert started(simulate(crash_paths(), [rule], make_scene(), 12)) == []
 
 
-def test_vehicles_passing_side_by_side_do_not_collide():
-    paths = {1: moving(100, 500, 80, 0), 2: moving(100, 520, 80, 0)}
-    assert started(simulate(paths, [AccidentRule()], make_scene(), 10)) == []
+def test_saved_model_is_loaded_and_checked(tmp_path):
+    import joblib
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    rng = np.random.default_rng(0)
+    x = rng.random((200, len(FEATURES)))
+    y = (x[:, 0] > 0.5).astype(int)
+    model = HistGradientBoostingClassifier(max_iter=10).fit(x, y)
+    path = tmp_path / "model.joblib"
+    joblib.dump({"model": model, "features": FEATURES}, path)
+    scorer = load_scorer(path)
+    assert scorer is not None
+    assert scorer(x[:5]).shape == (5,)
+    joblib.dump({"model": model, "features": FEATURES[:-1]}, path)
+    with pytest.raises(ValueError):
+        load_scorer(path)
 
 
 # Engine lifecycle
@@ -298,7 +376,14 @@ def test_cooldown_blocks_a_repeat_of_the_same_key():
 
 def test_without_cooldown_the_repeat_is_a_new_event():
     rule = FakeRule([(2, 5), (8, 12)], FakeSettings(cooldown_s=0.0))
-    assert len(started(run_engine(rule))) == 2
+    engine = EventEngine(make_scene(), [rule])
+    for i in range(20 * 25 + 1):
+        engine.update(i / 25, [])
+    engine.close()
+    # Two events; the repeat is about the same subject a few seconds later, so it is
+    # attached to the first one's incident rather than alerted again.
+    assert len(engine.finished) == 2
+    assert [e.alerted for e in engine.finished] == [True, False]
 
 
 def test_a_short_gap_does_not_restart_the_debounce():
@@ -331,3 +416,121 @@ def test_tracks_younger_than_one_second_are_ignored():
     assert engine.eligible(tracks) == []
     tracks = store.update(1.0, [TrackedBox(1, (0, 0, 10, 10), 0.9, 0)])
     assert len(engine.eligible(tracks)) == 1
+
+
+# Queue head, learned stopping zones and incident grouping
+
+
+def arrive_and_stop(x_stop: float, t_stop: float, y: float = 500.0, speed: float = 80.0):
+    """Drive east and stop at ``x_stop`` at ``t_stop``."""
+    return piecewise((0, moving(x_stop - speed * t_stop, y, speed, 0)), (t_stop, still(x_stop, y)))
+
+
+def test_front_vehicle_of_a_queue_that_built_up_behind_it_is_raised_with_its_queue():
+    paths = {1: arrive_and_stop(800, 2), 2: arrive_and_stop(700, 6), 3: arrive_and_stop(600, 8)}
+    events = started(simulate(paths, [StoppedVehicleRule()], make_scene(), 25))
+    assert len(events) == 1
+    assert events[0].track_ids == [1, 2, 3]
+    assert events[0].details["queue"] == 2
+
+
+def test_queue_that_stopped_together_raises_nothing():
+    paths = {
+        1: arrive_and_stop(800, 2.0),
+        2: arrive_and_stop(700, 2.3),
+        3: arrive_and_stop(600, 2.6),
+    }
+    assert started(simulate(paths, [StoppedVehicleRule()], make_scene(), 25)) == []
+
+
+def stop_and_go(x: float, arrive: float, leave: float, y: float = 500.0):
+    return piecewise(
+        (0, moving(x - 80 * arrive, y, 80, 0)),
+        (arrive, still(x, y)),
+        (leave, moving(x, y, 80, 0, leave)),
+    )
+
+
+def test_place_where_vehicles_stop_and_leave_is_learned_as_normal_stopping():
+    paths = {
+        1: stop_and_go(800, 4, 9),
+        2: stop_and_go(800, 14, 19),
+        3: piecewise(
+            (22, arrive_and_stop(800, 26)),
+        ),
+    }
+    updates = simulate(paths, [StoppedVehicleRule()], make_scene(), 45)
+    assert started(updates) == []
+
+
+def test_same_stop_without_history_is_raised():
+    paths = {
+        3: piecewise(
+            (22, arrive_and_stop(800, 26)),
+        )
+    }
+    assert len(started(simulate(paths, [StoppedVehicleRule()], make_scene(), 45))) == 1
+
+
+def test_two_vehicles_stopped_together_are_one_incident_with_one_alert():
+    rule = StoppedVehicleRule()
+    scene = make_scene()
+    store = TrackStore()
+    engine = EventEngine(scene, [rule])
+    updates = []
+    for i in range(int(20 * FPS) + 1):
+        t = i / FPS
+        boxes = [
+            TrackedBox(1, box_at((800, 500)), 0.9, 0),
+            TrackedBox(2, box_at((800, 560)), 0.9, 0),
+        ]
+        updates.extend(engine.update(t, store.update(t, boxes)))
+    updates.extend(engine.close())
+    assert len(started(updates)) == 1
+    assert len(engine.finished) == 2
+    assert len({e.incident_id for e in engine.finished}) == 1
+
+
+# Wrong-way filters
+
+
+def u_turn(rate_deg: float = 45.0, speed: float = 80.0, centre=(900.0, 500.0)):
+    """Drive round a circle, heading north at t = 0 and turning at ``rate_deg`` per second."""
+    omega = np.radians(rate_deg)
+    radius = speed / omega
+
+    def path(t):
+        phi = omega * t
+        return (centre[0] + radius * np.cos(phi), centre[1] + radius * np.sin(phi))
+
+    return path
+
+
+def test_steady_turn_through_the_lane_is_raised_without_the_turn_filter():
+    scene = make_scene(lanes=[lane_east()])
+    assert len(started(simulate({1: u_turn()}, [WrongWayRule()], scene, 4))) == 1
+
+
+def test_steady_turn_through_the_lane_is_not_wrong_way_with_the_turn_filter():
+    scene = make_scene(lanes=[lane_east()])
+    rule = WrongWayRule(WrongWaySettings(turn_deg=30.0))
+    assert started(simulate({1: u_turn()}, [rule], scene, 4)) == []
+
+
+def test_turn_filter_keeps_a_straight_wrong_way_driver():
+    scene = make_scene(lanes=[lane_east()])
+    rule = WrongWayRule(WrongWaySettings(turn_deg=30.0))
+    assert len(started(simulate({1: moving(1500, 500, -80, 0)}, [rule], scene, 5))) == 1
+
+
+def test_small_boxes_are_ignored_by_wrong_way():
+    scene = make_scene(lanes=[lane_east()])
+    rule = WrongWayRule(WrongWaySettings(min_box_height=0.02))
+    path = {1: moving(1500, 500, -20, 0)}
+    assert started(simulate(path, [rule], scene, 5, heights={1: 10.0})) == []
+
+
+def test_wrong_way_waits_for_enough_lane_cells():
+    scene = make_scene(lanes=[lane_east()])
+    rule = WrongWayRule(WrongWaySettings(min_lane_cells=2))
+    assert started(simulate({1: moving(1500, 500, -80, 0)}, [rule], scene, 5)) == []

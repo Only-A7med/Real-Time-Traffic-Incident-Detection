@@ -1,5 +1,7 @@
 """Event evaluation and threshold tuning on a synthetic track cache."""
 
+import math
+
 import numpy as np
 import pytest
 
@@ -72,13 +74,18 @@ def test_stopped_vehicle_is_found_and_lanes_are_learned(cached):
 
 
 def test_tuning_prefers_the_starting_values_when_equal(cached):
-    from incident_detection.evaluation.tune import tune_rule
+    from incident_detection.evaluation.tune import GRIDS, tune_rule
 
     entries, labels, cache_dir = cached
     setting, rows = tune_rule("stopped_vehicle", entries, labels, cache_dir)
-    assert len(rows) == 9
+    assert len(rows) == math.prod(len(v) for v in GRIDS["stopped_vehicle"].values())
     assert max(r["f1"] for r in rows) == pytest.approx(1.0)
-    assert setting == {"max_speed": 0.1, "min_duration_s": 10.0}
+    assert setting == {
+        "max_speed": 0.1,
+        "min_duration_s": 10.0,
+        "min_box_height": 0.0,
+        "edge_margin": 0.0,
+    }
 
 
 def test_track_cache_from_a_video(tmp_path, monkeypatch):

@@ -3,7 +3,8 @@
 For each rule, a small grid over the parameters that matter most for it is replayed on
 the cached tracks of the tuning split. The setting with the best F1 wins; between equal
 F1 scores, the one that changes fewest parameters from the starting values. Held-out
-videos are never read here.
+videos are never read here. The accident rule is a classifier and has its own training
+script, ``evaluation.accident_model``.
 
 Example:
     python -m incident_detection.evaluation.tune --out configs/events.yaml
@@ -32,16 +33,18 @@ from incident_detection.events.wrong_way import WrongWaySettings
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 GRIDS: dict[str, dict[str, list[float]]] = {
-    "stopped_vehicle": {"max_speed": [0.05, 0.1, 0.15], "min_duration_s": [5.0, 8.0, 10.0]},
-    "wrong_way": {"max_cosine": [-0.3, -0.5, -0.7], "min_duration_s": [1.0, 2.0, 3.0]},
-    # A first pass over min_box_height 0.0-0.06, moving_window_s 0.5-1.0, queue_radius 5-8
-    # and collision_iou 0.05-0.1 peaked at its edge with collision_iou 0.05; this second
-    # pass continues past that edge.
-    "accident": {
-        "min_box_height": [0.06, 0.08, 0.1],
-        "moving_window_s": [1.0, 1.5],
-        "queue_radius": [8.0, 12.0],
-        "collision_iou": [0.05],
+    "stopped_vehicle": {
+        "max_speed": [0.05, 0.1],
+        "min_duration_s": [10.0, 15.0],
+        "min_box_height": [0.0, 0.05, 0.08],
+        "edge_margin": [0.0, 0.01],
+    },
+    "wrong_way": {
+        "max_cosine": [-0.7],
+        "min_duration_s": [3.0],
+        "min_box_height": [0.0, 0.04, 0.08],
+        "min_lane_cells": [0, 20],
+        "turn_deg": [0.0, 45.0],
     },
     "congestion": {"max_mean_speed": [0.2, 0.3, 0.4], "debounce_s": [10.0, 15.0]},
 }
@@ -121,7 +124,7 @@ def main() -> None:
         "defaults are listed.\n"
     )
     body = yaml.safe_dump({"thresholds": chosen}, sort_keys=False, default_flow_style=False)
-    args.out.write_text(header + body, encoding="utf-8")
+    args.out.write_text(header + body, encoding="utf-8", newline="\n")
     print(json.dumps({"thresholds": chosen}, indent=2))
 
 

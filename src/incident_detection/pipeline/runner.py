@@ -140,7 +140,7 @@ class AlertLog:
 
     def write(self, updates: list[EventUpdate]) -> None:
         for update in updates:
-            if update.phase in ("started", "ended"):
+            if update.phase in ("started", "upgraded", "ended"):
                 self._handle.write(json.dumps(event_record(update)) + "\n")
         self._handle.flush()
 

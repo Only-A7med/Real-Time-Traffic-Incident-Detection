@@ -147,9 +147,11 @@ class CameraWorker:
                         self.camera_id,
                         on_done=self.store.set_clip,
                     )
+                elif update.phase == "upgraded":
+                    self.store.upgrade(update.event)
                 elif update.phase == "ended":
                     self.store.finish(update.event)
-                if update.phase in ("started", "ended") and self.on_alert is not None:
+                if update.phase in ("started", "upgraded", "ended") and self.on_alert is not None:
                     self.on_alert({"phase": update.phase, **asdict(update.event)})
             if self.on_frame is not None:
                 self.on_frame(self.camera_id, result, frame.timestamp)

@@ -69,6 +69,13 @@ class Event:
     # When the alert was raised: start_ts plus the rule's debounce. start_ts says when the
     # condition began, raised_ts when an operator could first know about it.
     raised_ts: float | None = None
+    # Events about the same incident (a crashed car, the queue behind it, a second rule
+    # firing on the same vehicles) share one incident and one alert: only the first is
+    # alerted, the others are attached to it.
+    incident_id: str | None = None
+    alerted: bool = True
+    # The region when the alert was raised; ``region`` keeps following the event.
+    raised_region: Box | None = None
 
 
 class EventRule(Protocol):

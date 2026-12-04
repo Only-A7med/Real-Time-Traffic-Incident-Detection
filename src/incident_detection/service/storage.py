@@ -70,6 +70,22 @@ class AlertStore:
             )
             self._db.commit()
 
+    def upgrade(self, event: Event) -> None:
+        """An alert whose incident became more serious keeps its id and clip."""
+        with self._lock:
+            self._db.execute(
+                "UPDATE alerts SET event_type = ?, confidence = ?, track_ids = ?, details = ? "
+                "WHERE id = ?",
+                (
+                    event.event_type,
+                    event.confidence,
+                    json.dumps(event.track_ids),
+                    json.dumps(event.details, default=str),
+                    event.event_id,
+                ),
+            )
+            self._db.commit()
+
     def set_clip(self, event_id: str, clip_path: str) -> None:
         with self._lock:
             self._db.execute("UPDATE alerts SET clip_path = ? WHERE id = ?", (clip_path, event_id))

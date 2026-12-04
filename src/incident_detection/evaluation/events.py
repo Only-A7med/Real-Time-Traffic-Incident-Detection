@@ -31,6 +31,7 @@ import numpy as np
 from incident_detection.config import data_root, load_scene
 from incident_detection.events.base import EVENT_TYPES, Event
 from incident_detection.events.engine import (
+    INCIDENT_TYPES,
     EventEngine,
     build_rules,
     load_thresholds,
@@ -57,12 +58,29 @@ class VideoEntry:
     synthetic: bool
 
 
+Box = tuple[float, float, float, float]
+
+
 @dataclass(frozen=True)
 class Label:
+    """A labelled event. ``box`` surrounds the vehicles that caused it, at rest after the
+    event; ``region`` also covers the vehicles stopped because of it. Both are in the
+    clip's pixels; without a box (congestion, the synthetic wrong-way videos) a label is
+    matched by time only."""
+
     video: str
     event_type: str
     start_s: float
     end_s: float
+    box: Box | None = None
+    region: Box | None = None
+
+
+def _box(text: str | None) -> Box | None:
+    if not text:
+        return None
+    x1, y1, x2, y2 = (float(v) for v in text.split())
+    return (x1, y1, x2, y2)
 
 
 def load_videos(path: Path = EVENTS_DIR / "videos.csv") -> list[VideoEntry]:
@@ -84,7 +102,14 @@ def load_videos(path: Path = EVENTS_DIR / "videos.csv") -> list[VideoEntry]:
 def load_labels(path: Path = EVENTS_DIR / "annotations.csv") -> list[Label]:
     with path.open(encoding="utf-8", newline="") as handle:
         return [
-            Label(row["video"], row["event_type"], float(row["start_s"]), float(row["end_s"]))
+            Label(
+                row["video"],
+                row["event_type"],
+                float(row["start_s"]),
+                float(row["end_s"]),
+                _box(row.get("box")),
+                _box(row.get("region")),
+            )
             for row in csv.DictReader(handle)
         ]
 
@@ -236,30 +261,75 @@ def alert_time(event: Event) -> float:
     return event.raised_ts if event.raised_ts is not None else event.start_ts
 
 
-def match(
-    labels: list[Label], events: list[Event], tolerance: float = TOLERANCE_S
-) -> tuple[list[tuple[Label, Event | None]], list[Event], int]:
-    """Pair labels with their first matching prediction; return misses as None, the
-    unmatched predictions and the count of extra matches on already-matched labels.
+# Event types whose alert counts for a label of each type: an accident alert on a vehicle
+# at rest also reports that the vehicle has stopped.
+ACCEPTED = {
+    "stopped_vehicle": {"stopped_vehicle", "accident"},
+    "accident": {"accident"},
+    "wrong_way": {"wrong_way"},
+    "congestion": {"congestion"},
+}
+# A label's box is grown by this fraction of its size on each side before testing overlap:
+# boxes drawn at rest and boxes tracked a few seconds earlier differ a little.
+BOX_MARGIN = 0.25
 
-    A prediction is placed at the time its alert was raised, not at the time its condition
-    began: an alert raised after the label's end is of no use, even if the condition it
-    reports started in time."""
-    pairs = []
-    matched_ids: set[str] = set()
+
+def subject_box(event: Event) -> Box:
+    """The vehicle(s) an alert is about, when it was raised."""
+    box = event.details.get("subject_box")
+    if box:
+        return (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+    return event.raised_region or event.region
+
+
+def grow_box(box: Box, margin: float = BOX_MARGIN) -> Box:
+    w, h = box[2] - box[0], box[3] - box[1]
+    return (box[0] - margin * w, box[1] - margin * h, box[2] + margin * w, box[3] + margin * h)
+
+
+def boxes_overlap(a: Box, b: Box) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _in_window(label: Label, t: float, tolerance: float = TOLERANCE_S) -> bool:
+    return label.start_s - tolerance <= t <= label.end_s + tolerance
+
+
+def incidents(events: list[Event]) -> dict[str, list[Event]]:
+    """Alerts with the events attached to them, keyed by the alert's id. Events from
+    before incidents existed, or of ungrouped types, are their own incident."""
+    groups: dict[str, list[Event]] = {}
+    alerted = {e.event_id for e in events if e.alerted}
+    for event in events:
+        key = event.incident_id if event.incident_id in alerted else event.event_id
+        if event.alerted or key != event.event_id:
+            groups.setdefault(key, []).append(event)
+    for key, members in groups.items():
+        members.sort(key=lambda e: (e.event_id != key, alert_time(e)))
+    return groups
+
+
+def _member_matches(label: Label, member: Event) -> bool:
+    if member.event_type not in ACCEPTED[label.event_type]:
+        return False
+    if not _in_window(label, alert_time(member)):
+        return False
+    return label.box is None or boxes_overlap(subject_box(member), grow_box(label.box))
+
+
+def _absorbed(members: list[Event], labels: list[Label]) -> bool:
+    """True if the incident is about a vehicle inside a labelled incident's area while it
+    lasts: the vehicles stopped because of a crash belong to that crash."""
     for label in labels:
-        hits = [
-            e
-            for e in events
-            if e.event_type == label.event_type
-            and label.start_s - tolerance <= alert_time(e) <= label.end_s + tolerance
-        ]
-        hits.sort(key=alert_time)
-        matched_ids.update(e.event_id for e in hits)
-        pairs.append((label, hits[0] if hits else None))
-    unmatched = [e for e in events if e.event_id not in matched_ids]
-    duplicates = len(matched_ids) - sum(1 for _, e in pairs if e is not None)
-    return pairs, unmatched, duplicates
+        area = label.region or label.box
+        if area is None or label.event_type not in INCIDENT_TYPES:
+            continue
+        for member in members:
+            if _in_window(label, alert_time(member)) and boxes_overlap(
+                subject_box(member), grow_box(area)
+            ):
+                return True
+    return False
 
 
 def score(
@@ -268,58 +338,80 @@ def score(
     predictions: dict[str, list[Event]],
     durations: dict[str, float],
 ) -> dict[str, object]:
+    """Labels are matched to incidents (an alert and the events attached to it). A label
+    is detected if an incident has an event of an accepted type, raised within
+    [start - 3 s, end + 3 s], about a vehicle overlapping the label's box. An incident that
+    matches no label and is not about a vehicle in a labelled incident's area is a false
+    alarm of its alert's type."""
     per_type = {t: TypeScore(delays=[]) for t in EVENT_TYPES}
     misses, false_alarms, matches = [], [], []
+    absorbed = 0
     for entry in entries:
-        for event_type in EVENT_TYPES:
-            s = per_type[event_type]
-            video_labels = [
-                lab for lab in labels if lab.video == entry.video and lab.event_type == event_type
-            ]
-            events = [e for e in predictions.get(entry.video, []) if e.event_type == event_type]
-            pairs, unmatched, duplicates = match(video_labels, events)
-            s.predictions += len(events)
-            s.duplicates += duplicates
-            for label, event in pairs:
-                s.labels += 1
-                if event is None:
-                    misses.append(
-                        {"video": entry.video, "type": event_type, "start_s": label.start_s}
-                    )
-                else:
-                    s.detected += 1
-                    assert s.delays is not None
-                    s.delays.append(alert_time(event) - label.start_s)
-                    # Labels have no location, so a match is by time only; the matched
-                    # alert's tracks and box are kept to check by eye that it is the
-                    # right vehicle (data/events/credit_checks.csv).
-                    matches.append(
-                        {
-                            "video": entry.video,
-                            "type": event_type,
-                            "label_start_s": label.start_s,
-                            "raised_s": round(alert_time(event), 2),
-                            "tracks": event.track_ids,
-                            "region": [round(v) for v in event.region],
-                        }
-                    )
-            s.false_alarms += len(unmatched)
-            false_alarms.extend(
+        video_labels = [lab for lab in labels if lab.video == entry.video]
+        groups = incidents(predictions.get(entry.video, []))
+        used: set[str] = set()
+        for label in video_labels:
+            s = per_type[label.event_type]
+            s.labels += 1
+            hits = sorted(
+                [
+                    (alert_time(m), key, m)
+                    for key, members in groups.items()
+                    for m in members
+                    if _member_matches(label, m)
+                ],
+                # Two events of one incident can share a time; Events do not compare.
+                key=lambda hit: hit[:2],
+            )
+            if not hits:
+                misses.append(
+                    {"video": entry.video, "type": label.event_type, "start_s": label.start_s}
+                )
+                continue
+            t, key, member = hits[0]
+            s.detected += 1
+            s.duplicates += len({k for _, k, _ in hits}) - 1
+            used.update(k for _, k, _ in hits)
+            assert s.delays is not None
+            s.delays.append(t - label.start_s)
+            matches.append(
                 {
                     "video": entry.video,
-                    "type": event_type,
-                    "start_s": round(event.start_ts, 2),
-                    "raised_s": round(alert_time(event), 2),
-                    "tracks": event.track_ids,
-                    "details": event.details,
+                    "type": label.event_type,
+                    "label_start_s": label.start_s,
+                    "raised_s": round(t, 2),
+                    "alert_type": member.event_type,
+                    "tracks": member.track_ids,
+                    "subject": [round(v) for v in subject_box(member)],
                 }
-                for event in unmatched
+            )
+        for key, members in groups.items():
+            primary = members[0]
+            per_type[primary.event_type].predictions += 1
+            if key in used:
+                continue
+            if _absorbed(members, video_labels):
+                absorbed += 1
+                continue
+            per_type[primary.event_type].false_alarms += 1
+            false_alarms.append(
+                {
+                    "video": entry.video,
+                    "type": primary.event_type,
+                    "start_s": round(primary.start_ts, 2),
+                    "raised_s": round(alert_time(primary), 2),
+                    "tracks": primary.track_ids,
+                    "subject": [round(v) for v in subject_box(primary)],
+                    "attached": len(members) - 1,
+                    "details": primary.details,
+                }
             )
     hours = sum(durations[e.video] for e in entries) / 3600
     return {
         "videos": len(entries),
         "hours": round(hours, 3),
         "per_type": {t: s.as_dict(hours) for t, s in per_type.items()},
+        "absorbed": absorbed,
         "matches": matches,
         "misses": misses,
         "false_alarms": false_alarms,

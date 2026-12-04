@@ -4,8 +4,6 @@ import cv2
 import numpy as np
 import pytest
 
-from incident_detection.evaluation.events import Label, match
-from incident_detection.events.base import Event
 from incident_detection.pipeline.reader import FrameReader
 from incident_detection.scene.calibration import (
     MotionSample,
@@ -59,29 +57,6 @@ def test_reader_resizes_to_scene_size(tiny_video):
     first = next(iter(reader))
     reader.stop()
     assert first.image.shape == (24, 32, 3)
-
-
-def event(event_type, start, event_id):
-    return Event(event_id, event_type, "cam", start, start + 5, [1], (0, 0, 1, 1), 0.9)
-
-
-def test_match_within_tolerance_and_counts_duplicates():
-    labels = [Label("v", "accident", 10.0, 20.0)]
-    events = [
-        event("accident", 8.0, "a"),
-        event("accident", 12.0, "b"),
-        event("accident", 30.0, "c"),
-    ]
-    pairs, unmatched, duplicates = match(labels, events, tolerance=3.0)
-    assert pairs[0][1].event_id == "a"
-    assert [e.event_id for e in unmatched] == ["c"]
-    assert duplicates == 1
-
-
-def test_match_rejects_detection_too_early():
-    pairs, unmatched, _ = match([Label("v", "accident", 10.0, 20.0)], [event("accident", 6.0, "a")])
-    assert pairs[0][1] is None
-    assert len(unmatched) == 1
 
 
 def test_dominant_direction_and_consistency():
