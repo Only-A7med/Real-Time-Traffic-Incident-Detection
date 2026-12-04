@@ -1,5 +1,9 @@
+# Three UA-DETRAC test videos stand in for live cameras; the service loops each file at its
+# frame rate. Replace a scene's source with an RTSP URL for a real camera.
 scenes:
   - configs/scenes/detrac/mvi_40701.yaml
+  - configs/scenes/detrac/mvi_40904.yaml
+  - configs/scenes/detrac/mvi_40742.yaml
 model_config_path: configs/model.yaml
 tracker: bytetrack
 clip_seconds_before: 5.0

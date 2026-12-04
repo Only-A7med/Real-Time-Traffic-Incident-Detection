@@ -30,6 +30,33 @@ async function refreshHealth() {
   }
 }
 
+async function refreshDrift() {
+  const pill = el("drift");
+  try {
+    const drift = await getJson("/drift");
+    if (!drift.reference_loaded) {
+      pill.textContent = "drift: no reference";
+      pill.className = "pill";
+      return;
+    }
+    const camera = drift.cameras[state.camera];
+    const scores = camera ? Object.values(camera.psi) : [];
+    if (!scores.length) {
+      pill.textContent = "drift: warming up";
+      pill.className = "pill";
+      return;
+    }
+    const worst = Math.max(...scores);
+    pill.textContent =
+      `drift PSI ${worst.toFixed(2)}` +
+      (camera.drifting ? ` · ${drift.labelling_queue_frames} frames queued` : "");
+    pill.className = `pill ${camera.drifting ? "warn" : "ok"}`;
+  } catch (error) {
+    pill.textContent = "drift: n/a";
+    pill.className = "pill";
+  }
+}
+
 async function loadCameras() {
   const cameras = await getJson("/cameras");
   const select = el("camera-select");
@@ -153,3 +180,4 @@ loadAlerts().catch(() => {});
 connectSocket();
 setInterval(refreshHealth, 5000);
 setInterval(refreshCameraInfo, 2000);
+setInterval(refreshDrift, 5000);

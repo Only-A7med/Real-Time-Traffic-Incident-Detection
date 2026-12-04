@@ -89,6 +89,8 @@ button { cursor: pointer; }
 }
 .pill.ok { background: #d1fae5; color: #065f46; }
 .pill.bad { background: #fee2e2; color: #991b1b; }
+.pill.warn { background: #fef3c7; color: #92400e; }
+.header-pills { display: flex; gap: 8px; }
 
 .muted { color: var(--muted); font-size: 0.85rem; }
 
