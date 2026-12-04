@@ -157,6 +157,7 @@ class EventEngine:
                         region=signal.region,
                         confidence=signal.confidence,
                         details=dict(signal.details),
+                        raised_ts=now,
                     )
                     self._active[key] = _Active(event, now)
                     del self._pending[key]

@@ -65,8 +65,8 @@ def test_stopped_vehicle_is_found_and_lanes_are_learned(cached):
     stopped = result["per_type"]["stopped_vehicle"]
     assert stopped["detected"] == 1
     assert stopped["false_alarms"] == 0
-    # The rule needs about 10 s of standing still (drift under half a box height) first.
-    assert stopped["median_delay_s"] == pytest.approx(10.0, abs=1.0)
+    # About 10 s of standing still (drift under half a box height), then the 1 s debounce.
+    assert stopped["median_delay_s"] == pytest.approx(11.0, abs=1.0)
     assert result["per_type"]["wrong_way"]["false_alarms"] == 0
     assert result["hours"] == pytest.approx(DURATION / 3600, abs=1e-3)
 

@@ -66,6 +66,9 @@ class Event:
     confidence: float
     clip_path: str | None = None
     details: dict[str, Any] = field(default_factory=dict)
+    # When the alert was raised: start_ts plus the rule's debounce. start_ts says when the
+    # condition began, raised_ts when an operator could first know about it.
+    raised_ts: float | None = None
 
 
 class EventRule(Protocol):

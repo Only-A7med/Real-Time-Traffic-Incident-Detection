@@ -232,11 +232,19 @@ class TypeScore:
         }
 
 
+def alert_time(event: Event) -> float:
+    return event.raised_ts if event.raised_ts is not None else event.start_ts
+
+
 def match(
     labels: list[Label], events: list[Event], tolerance: float = TOLERANCE_S
 ) -> tuple[list[tuple[Label, Event | None]], list[Event], int]:
     """Pair labels with their first matching prediction; return misses as None, the
-    unmatched predictions and the count of extra matches on already-matched labels."""
+    unmatched predictions and the count of extra matches on already-matched labels.
+
+    A prediction is placed at the time its alert was raised, not at the time its condition
+    began: an alert raised after the label's end is of no use, even if the condition it
+    reports started in time."""
     pairs = []
     matched_ids: set[str] = set()
     for label in labels:
@@ -244,9 +252,9 @@ def match(
             e
             for e in events
             if e.event_type == label.event_type
-            and label.start_s - tolerance <= e.start_ts <= label.end_s + tolerance
+            and label.start_s - tolerance <= alert_time(e) <= label.end_s + tolerance
         ]
-        hits.sort(key=lambda e: e.start_ts)
+        hits.sort(key=alert_time)
         matched_ids.update(e.event_id for e in hits)
         pairs.append((label, hits[0] if hits else None))
     unmatched = [e for e in events if e.event_id not in matched_ids]
@@ -281,13 +289,14 @@ def score(
                 else:
                     s.detected += 1
                     assert s.delays is not None
-                    s.delays.append(event.start_ts - label.start_s)
+                    s.delays.append(alert_time(event) - label.start_s)
             s.false_alarms += len(unmatched)
             false_alarms.extend(
                 {
                     "video": entry.video,
                     "type": event_type,
                     "start_s": round(event.start_ts, 2),
+                    "raised_s": round(alert_time(event), 2),
                     "tracks": event.track_ids,
                     "details": event.details,
                 }

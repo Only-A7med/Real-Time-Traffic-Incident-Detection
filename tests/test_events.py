@@ -288,6 +288,8 @@ def test_event_lifecycle_start_update_end():
     event = updates[-1].event
     assert event.start_ts == pytest.approx(2.0)
     assert event.end_ts == pytest.approx(6.0)
+    # The alert goes out once the 1 s debounce has passed, not when the signal began.
+    assert event.raised_ts == pytest.approx(3.0)
 
 
 def test_cooldown_blocks_a_repeat_of_the_same_key():
