@@ -1,5 +1,5 @@
 scenes:
-  - configs/scenes/detrac_mvi_40701.yaml
+  - configs/scenes/detrac/mvi_40701.yaml
 model_config_path: configs/model.yaml
 tracker: bytetrack
 clip_seconds_before: 5.0

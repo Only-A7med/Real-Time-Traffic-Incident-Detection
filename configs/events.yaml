@@ -1,0 +1,3 @@
+# Global event rule thresholds. Anything not listed keeps the default in the rule's
+# settings class; a scene file's thresholds override these per camera.
+thresholds: {}
