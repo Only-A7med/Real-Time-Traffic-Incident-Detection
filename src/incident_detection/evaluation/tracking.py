@@ -31,7 +31,7 @@ from incident_detection.data.detrac import (
     ignored_fraction,
     parse_sequence_xml,
 )
-from incident_detection.evaluation.hota import HotaCounts, hota_counts
+from incident_detection.evaluation.hota import HotaCounts, box_iou_matrix, hota_counts
 from incident_detection.tracking.tracker import Tracker
 
 FRAME_SIZE = (960, 540)
@@ -157,9 +157,10 @@ def mot_accumulator(gt: SequenceTracks, pred: SequenceTracks):
 
     accumulator = mm.MOTAccumulator(auto_id=True)
     for g_ids, g_boxes, p_ids, p_boxes in zip(gt.ids, gt.boxes, pred.ids, pred.boxes, strict=True):
-        g_xywh = np.c_[g_boxes[:, :2], g_boxes[:, 2:] - g_boxes[:, :2]]
-        p_xywh = np.c_[p_boxes[:, :2], p_boxes[:, 2:] - p_boxes[:, :2]]
-        distances = mm.distances.iou_matrix(g_xywh, p_xywh, max_iou=1 - MOT_IOU)
+        # motmetrics' own iou_matrix uses np.asfarray, which NumPy 2 removed; the
+        # distance is 1 - IoU, and NaN marks pairs that may not be matched.
+        distances = 1.0 - box_iou_matrix(g_boxes, p_boxes)
+        distances[distances > 1 - MOT_IOU] = np.nan
         accumulator.update(list(g_ids), list(p_ids), distances)
     return accumulator
 
@@ -170,6 +171,7 @@ def evaluate(
     import motmetrics as mm
 
     archive = index_archive(zip_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
     results = {}
     for name in trackers:
         accumulators, names = [], []
@@ -227,7 +229,6 @@ def evaluate(
         }
         summary.to_csv(out.parent / f"tracking_{name}_per_sequence.csv")
         print(json.dumps({name: results[name]}, indent=2), flush=True)
-    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=2), encoding="utf-8")
     return results
 
