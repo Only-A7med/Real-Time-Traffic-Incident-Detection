@@ -128,3 +128,21 @@ def test_system_report_tables(cached):
         }
     }
     assert "| onnx | 640 | 0.600 | 0.400 | 30.0 | 35.0 | 21.0 | yes |" in runtime_table(benchmark)
+
+
+def test_matches_are_saved_and_eye_checks_counted(cached, tmp_path):
+    from incident_detection.evaluation.system_report import event_table, load_checks
+
+    entries, labels, cache_dir = cached
+    result, _ = event_eval.evaluate(entries, labels, cache_dir, {})
+    (match,) = result["matches"]
+    assert match["video"] == "synthetic" and match["type"] == "stopped_vehicle"
+    checks_file = tmp_path / "checks.csv"
+    checks_file.write_text(
+        "video,event_type,raised_s,verdict,note\n"
+        f"synthetic,stopped_vehicle,{match['raised_s']},wrong,another car\n",
+        encoding="utf-8",
+    )
+    table = event_table(result, load_checks(checks_file))
+    assert "| stopped vehicle | 1 | 1 | 0 | 0 | 0 |" in table
+    assert "| stopped vehicle | 1 | 1 | 0 (?) |" in event_table(result, {})

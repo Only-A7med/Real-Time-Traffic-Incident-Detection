@@ -269,7 +269,7 @@ def score(
     durations: dict[str, float],
 ) -> dict[str, object]:
     per_type = {t: TypeScore(delays=[]) for t in EVENT_TYPES}
-    misses, false_alarms = [], []
+    misses, false_alarms, matches = [], [], []
     for entry in entries:
         for event_type in EVENT_TYPES:
             s = per_type[event_type]
@@ -290,6 +290,19 @@ def score(
                     s.detected += 1
                     assert s.delays is not None
                     s.delays.append(alert_time(event) - label.start_s)
+                    # Labels have no location, so a match is by time only; the matched
+                    # alert's tracks and box are kept to check by eye that it is the
+                    # right vehicle (data/events/credit_checks.csv).
+                    matches.append(
+                        {
+                            "video": entry.video,
+                            "type": event_type,
+                            "label_start_s": label.start_s,
+                            "raised_s": round(alert_time(event), 2),
+                            "tracks": event.track_ids,
+                            "region": [round(v) for v in event.region],
+                        }
+                    )
             s.false_alarms += len(unmatched)
             false_alarms.extend(
                 {
@@ -307,6 +320,7 @@ def score(
         "videos": len(entries),
         "hours": round(hours, 3),
         "per_type": {t: s.as_dict(hours) for t, s in per_type.items()},
+        "matches": matches,
         "misses": misses,
         "false_alarms": false_alarms,
     }

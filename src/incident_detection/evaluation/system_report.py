@@ -38,20 +38,48 @@ def tracking_table(results: dict) -> str:
     return "\n".join(lines)
 
 
-def event_table(result: dict) -> str:
+def load_checks(path: Path) -> dict[tuple[str, str, float], str]:
+    """Eye checks of matched alerts: (video, event type, raised time) -> verdict."""
+    import csv
+
+    with path.open(encoding="utf-8", newline="") as f:
+        return {
+            (row["video"], row["event_type"], round(float(row["raised_s"]), 2)): row["verdict"]
+            for row in csv.DictReader(f)
+        }
+
+
+def event_table(result: dict, checks: dict[tuple[str, str, float], str] | None = None) -> str:
+    """Per-type table. With ``checks``, a column counts the matched alerts that were on the
+    right vehicle when looked at; a match that has not been checked shows as '?'."""
+    checked = checks is not None
     lines = [
-        "| event | labelled | detected | missed | false alarms | precision | recall | "
-        "false alarms per hour | median delay (s) |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| event | labelled | detected | "
+        + ("on the right vehicle (checked by eye) | " if checked else "")
+        + "missed | false alarms | precision | recall | false alarms per hour | "
+        "median delay (s) |",
+        "|---|---|---|" + ("---|" if checked else "") + "---|---|---|---|---|---|",
     ]
     for event_type in EVENT_TYPES:
         s = result["per_type"][event_type]
-        lines.append(
-            f"| {event_type.replace('_', ' ')} | {s['labels']} | {s['detected']} | "
-            f"{s['missed']} | {s['false_alarms']} | {_value(s['precision'], 2)} | "
-            f"{_value(s['recall'], 2)} | {_value(s['false_alarms_per_hour'], 1)} | "
-            f"{_value(s['median_delay_s'], 1)} |"
-        )
+        cells = [event_type.replace("_", " "), str(s["labels"]), str(s["detected"])]
+        if checks is not None:
+            verdicts = [
+                checks.get((m["video"], m["type"], round(m["raised_s"], 2)))
+                for m in result.get("matches", [])
+                if m["type"] == event_type
+            ]
+            right = sum(v == "right" for v in verdicts)
+            cells.append(str(right) if all(v is not None for v in verdicts) else f"{right} (?)")
+        cells += [
+            str(s["missed"]),
+            str(s["false_alarms"]),
+            _value(s["precision"], 2),
+            _value(s["recall"], 2),
+            _value(s["false_alarms_per_hour"], 1),
+            _value(s["median_delay_s"], 1),
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 
@@ -83,16 +111,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Print tracking, event and runtime tables.")
     parser.add_argument("--tracking", type=Path)
     parser.add_argument("--events", type=Path, nargs="*", default=[])
+    parser.add_argument(
+        "--checks", type=Path, help="eye checks of matched alerts (data/events/credit_checks.csv)"
+    )
     parser.add_argument("--runtime", type=Path)
     parser.add_argument("--stages", help="benchmark row key for the per-stage table")
     args = parser.parse_args()
     if args.tracking:
         results = json.loads(args.tracking.read_text(encoding="utf-8"))
         print(f"#### Tracking\n\n{tracking_table(results)}\n")
+    checks = load_checks(args.checks) if args.checks else None
     for path in args.events:
         result = json.loads(path.read_text(encoding="utf-8"))
         print(f"#### Events: {path.stem} ({result['videos']} videos, {result['hours']} h)\n")
-        print(f"{event_table(result)}\n")
+        print(f"{event_table(result, checks)}\n")
     if args.runtime:
         benchmark = json.loads(args.runtime.read_text(encoding="utf-8"))
         print(f"#### Runtime ({benchmark['machine']['cpu']})\n\n{runtime_table(benchmark)}\n")

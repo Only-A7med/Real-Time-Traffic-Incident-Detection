@@ -1,0 +1,17 @@
+video,event_type,raised_s,verdict,note
+cadp_zVzXEht1aME,stopped_vehicle,17.95,right,the crashed sedan at rest
+cadp_JtGyMlFpszk,stopped_vehicle,13.77,right,the SUV involved in the crash
+cadp_WTy69_at39U,accident,7.24,wrong,a distant bus; the crash is a car and a motorcycle on the left
+cadp_JtGyMlFpszk,accident,8.57,wrong,an uninvolved red pickup; the crash is the SUV and the motorcycle
+cadp_7pftzwaA0iM,accident,7.6,right,the truck and car at the point of impact
+MVI_39031_rev,wrong_way,52.64,right,a car moving in the reversed part
+MVI_40712_rev,wrong_way,63.44,unclear,no vehicle visible in the box in the frame at the alert time
+cadp_5dwPSzpV9pw,stopped_vehicle,15.63,wrong,an object at the frame edge; raised before the crash
+cadp_QIeJH4MckAA,stopped_vehicle,19.62,wrong,the car queued behind the crashed car
+cadp_Ac4k5qc-fr0,accident,47.83,wrong,a reflection in flood water
+MVI_39051_rev,wrong_way,35.04,right,a car at the right edge moving in the reversed part
+MVI_40761_rev,wrong_way,65.44,right,a bus moving in the reversed part
+MVI_40851_rev,wrong_way,36.08,right,a car moving in the reversed part
+MVI_40714,congestion,24.0,right,region-wide event over the whole road; nothing to localise
+MVI_40863,congestion,43.64,right,region-wide event over the whole road; nothing to localise
+MVI_40742,congestion,42.92,right,region-wide event over the whole road; nothing to localise
