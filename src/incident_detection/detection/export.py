@@ -16,22 +16,40 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import shutil
 from pathlib import Path
+
+import yaml
 
 from incident_detection.config import data_root
 
 CALIBRATION_IMAGES = 300
 
 
+def calibration_data(data_yaml: Path, out_dir: Path, count: int = CALIBRATION_IMAGES) -> Path:
+    """A data file whose training list is a random sample of training frames.
+
+    Ultralytics' ``fraction`` keeps the first files in name order, which here would be
+    one or two sequences; a random sample covers every training camera and condition.
+    """
+    data = yaml.safe_load(data_yaml.read_text(encoding="utf-8"))
+    root = Path(data["path"])
+    images = sorted((root / data["train"]).glob("*.jpg"))
+    sample = random.Random(0).sample(images, min(count, len(images)))
+    listing = out_dir / "calibration.txt"
+    listing.write_text("\n".join(str(p) for p in sample) + "\n", encoding="utf-8")
+    calibration = {**data, "train": listing.as_posix()}
+    path = out_dir / "calibration.yaml"
+    path.write_text(yaml.safe_dump(calibration, sort_keys=False), encoding="utf-8")
+    return path
+
+
 def export_all(weights: Path, image_size: int, data_yaml: Path, out_dir: Path) -> dict[str, str]:
     from ultralytics import YOLO
 
-    train_images = len(list((data_yaml.parent / "images" / "train").glob("*.jpg")))
-    fraction = min(1.0, CALIBRATION_IMAGES / max(train_images, 1))
     out_dir.mkdir(parents=True, exist_ok=True)
-    stem = weights.stem
-    exported: dict[str, str] = {}
+    calibration = calibration_data(data_yaml, out_dir)
     jobs = {
         "onnx": {"format": "onnx", "simplify": True, "dynamic": True},
         "openvino_fp32": {"format": "openvino", "dynamic": True},
@@ -39,24 +57,21 @@ def export_all(weights: Path, image_size: int, data_yaml: Path, out_dir: Path) -
             "format": "openvino",
             "int8": True,
             "dynamic": True,
-            "data": str(data_yaml),
+            "data": str(calibration),
             "split": "train",
-            "fraction": fraction,
         },
     }
+    exported: dict[str, str] = {}
     for name, options in jobs.items():
-        # Each export writes next to the weights; copy to a fresh file first so the
-        # outputs of different sizes and precisions do not overwrite each other.
-        work = out_dir / f"{stem}_{name}.pt"
+        # Each export writes next to its weights file and is named after it, so a copy
+        # per job keeps the outputs apart. The names keep Ultralytics' suffixes
+        # (".onnx", "_openvino_model"), from which its loader infers the format.
+        work = out_dir / f"{weights.stem}_{name}.pt"
         shutil.copy2(weights, work)
         path = Path(YOLO(str(work)).export(imgsz=image_size, batch=1, device="cpu", **options))
-        target = out_dir / f"{stem}_{name}{path.suffix}"
-        if target.exists():
-            shutil.rmtree(target) if target.is_dir() else target.unlink()
-        path.rename(target)
         work.unlink()
-        exported[name] = str(target)
-        print(f"{name}: {target}")
+        exported[name] = str(path)
+        print(f"{name}: {path}")
     return exported
 
 

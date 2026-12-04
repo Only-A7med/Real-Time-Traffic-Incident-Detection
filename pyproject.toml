@@ -20,6 +20,7 @@ dependencies = [
     "onnx>=1.16",
     "onnxruntime>=1.19",
     "openvino>=2024.4",
+    "onnxslim>=0.1.82",
     "nncf>=2.13",
     "mlflow>=2.16",
     "fastapi>=0.115",
