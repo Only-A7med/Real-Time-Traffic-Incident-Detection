@@ -43,7 +43,6 @@ jobs:
           for case in ET.parse("pytest.xml").iter("testcase"):
               for problem in [*case.iter("failure"), *case.iter("error")]:
                   name = f"{case.get('classname')}.{case.get('name')}"
-                  text = (problem.get("message") or problem.text or "")[:900]
-                  text = text.replace("%", "%25").replace("", "").replace("
-", "%0A")
+                  text = problem.get("message") or problem.text or ""
+                  text = "%0A".join(text.replace("%", "%25").splitlines())[:900]
                   print(f"::error title={name}::{text}")
