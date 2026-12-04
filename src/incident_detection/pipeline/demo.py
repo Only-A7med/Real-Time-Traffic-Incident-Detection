@@ -125,35 +125,39 @@ def render_segment(segment: Segment, detector, thresholds: dict, root: Path, out
 
 
 def concatenate(parts: list[Path], out: Path) -> None:
-    listing = out.with_suffix(".txt")
-    listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
+    """Join the segments into one 25 fps video.
+
+    The segments have different frame rates (UA-DETRAC 25 fps, some CADP clips 30), and
+    FFmpeg's concat demuxer then mixes up their timestamps and drops seconds; the concat
+    filter resamples each segment to 25 fps first.
+    """
+    inputs = [arg for part in parts for arg in ("-i", str(part))]
+    chains = "".join(f"[{i}:v]fps=25,setpts=PTS-STARTPTS[v{i}];" for i in range(len(parts)))
+    joined = "".join(f"[v{i}]" for i in range(len(parts)))
+    graph = f"{chains}{joined}concat=n={len(parts)}:v=1:a=0[out]"
     subprocess.run(
         [
             ffmpeg(),
             "-y",
             "-loglevel",
             "error",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(listing),
+            *inputs,
+            "-filter_complex",
+            graph,
+            "-map",
+            "[out]",
             "-c:v",
             "libx264",
             "-preset",
             "veryfast",
             "-pix_fmt",
             "yuv420p",
-            "-r",
-            "25",
             "-movflags",
             "+faststart",
             str(out),
         ],
         check=True,
     )
-    listing.unlink()
 
 
 def make_gif(video: Path, spec: GifSpec, out: Path) -> None:
