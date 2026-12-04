@@ -1,6 +1,8 @@
 # Data, weights and media never belong in the repository. Patterns are anchored to the
 # root where a bare name would also hide source folders such as src/incident_detection/data/.
-/data/
+/data/*
+# Hand-made event labels are small and are part of the evaluation.
+!/data/events/
 /datasets/
 /weights/
 *.pt

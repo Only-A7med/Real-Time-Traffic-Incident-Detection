@@ -1,0 +1,28 @@
+video,event_type,start_s,end_s,notes
+cadp_zVzXEht1aME,accident,3.5,39.7,"impact time, labelled by eye"
+cadp_zVzXEht1aME,stopped_vehicle,7.0,39.7,"crashed vehicle at rest, labelled by eye"
+cadp_WTy69_at39U,accident,3.8,11.0,"impact time, labelled by eye"
+cadp_JtGyMlFpszk,accident,2.63,36.5,"impact time, labelled by eye"
+cadp_JtGyMlFpszk,stopped_vehicle,3.13,36.5,"crashed vehicle at rest, labelled by eye"
+cadp_7pftzwaA0iM,accident,9.96,14.2,"impact time, labelled by eye"
+cadp_YtKuNIcpvlY,accident,7.5,45.5,"impact time, labelled by eye"
+cadp_5dwPSzpV9pw,accident,16.5,36.9,"impact time, labelled by eye"
+cadp_5dwPSzpV9pw,stopped_vehicle,17.5,36.9,"crashed vehicle at rest, labelled by eye"
+cadp_MxiC2UdOzE8,accident,27.3,41.5,"impact time, labelled by eye"
+cadp_T2PeqBcJn3E,accident,3.72,8.76,"impact time, labelled by eye"
+cadp_QIeJH4MckAA,accident,4.8,22.7,"impact time, labelled by eye"
+cadp_QIeJH4MckAA,stopped_vehicle,6.0,22.7,"crashed vehicle at rest, labelled by eye"
+cadp_Ac4k5qc-fr0,accident,8.0,58.1,"impact time, labelled by eye"
+MVI_39031_rev,wrong_way,45,57,synthetic: video plays backwards from here
+MVI_40712_rev,wrong_way,60,72,synthetic: video plays backwards from here
+MVI_39051_rev,wrong_way,32,44,synthetic: video plays backwards from here
+MVI_40761_rev,wrong_way,60,72,synthetic: video plays backwards from here
+MVI_40851_rev,wrong_way,33,45,synthetic: video plays backwards from here
+MVI_39361_rev,wrong_way,60,72,synthetic: video plays backwards from here
+MVI_40714,congestion,9.9,31.9,annotated tracks
+MVI_40863,congestion,1.0,60.5,annotated tracks
+MVI_40742,congestion,1.0,59.0,annotated tracks
+MVI_40904,congestion,34.1,50.8,annotated tracks
+MVI_40712_rev,stopped_vehicle,31.8,44.2,"car stopped at the lane edge; annotated tracks, checked by eye"
+MVI_40904,stopped_vehicle,0.0,28.7,"police tow truck parked on the road; annotated tracks, checked by eye"
+MVI_40905,stopped_vehicle,35.5,68.4,"police tow truck parked on the road; annotated tracks, checked by eye"
