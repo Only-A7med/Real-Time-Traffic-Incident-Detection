@@ -41,17 +41,25 @@ Three views are reported:
 
 - `zero_shot_yolo26n`: COCO-pretrained nano, no training on UA-DETRAC.
 - `ft_yolo26n`: first nano run, 50 epochs with patience 10; early stopping ended it at
-  epoch 14, best epoch 4. Kept for comparison.
-- `ft_yolo26n_e30`: **the nano model I report**, 30 epochs without early stopping,
-  weights from the epoch with the best validation mAP50-95 (epoch 7). Chosen over
-  `ft_yolo26n` by validation mAP50-95 (0.624 against 0.599), not by test score.
-- `ft_yolo26n_e30_last`: the same run's final epoch, shown only to make a point about
-  model selection (below).
+  epoch 14, best epoch 4.
+- `ft_yolo26n_e30`: 30 epochs without early stopping, weights from the epoch with the
+  best validation mAP50-95 (epoch 7). My first choice of nano.
+- `ft_yolo26n_frz`: improvement run (a). The first 10 layers (the backbone) frozen, SGD
+  with a learning rate of 0.002, 30 epochs, batch 12.
+- `ft_yolo26n_frz_truck3`: improvement run (b), **the detector the system uses**. As (a),
+  with 990 extra training frames: every 3rd annotated frame that contains a truck, which
+  raises the training truck boxes from 323 to 1,277.
 - `ft_yolo26s`: small model, 50 epochs with patience 10; stopped at epoch 22, best
-  epoch 12.
+  epoch 12. Kept as a comparison.
 
-All fine-tuned runs: image size 640, batch from AutoBatch at 70 percent of GPU memory,
-optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed 0.
+The first three fine-tuned runs used a batch from AutoBatch at 70 percent of GPU memory
+and the optimizer Ultralytics picks (AdamW). All runs use image size 640, the standard
+Ultralytics augmentation and seed 0, and every model is scored with the weights of its
+best validation epoch.
+
+The primary metric is **class-agnostic mAP50-95**: every box is "vehicle". The incident
+rules do not depend on the vehicle class, so finding and placing vehicles is what
+matters; the class tables are secondary.
 
 ### Overall (test split)
 
@@ -60,7 +68,8 @@ optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed
 | zero_shot_yolo26n | 0.499 | 0.347 | 0.775 | 0.494 | 0.562 | n/a |
 | ft_yolo26n | 0.605 | 0.414 | 0.645 | 0.627 | 0.606 | 0.447 |
 | ft_yolo26n_e30 | 0.590 | 0.401 | 0.678 | 0.555 | 0.597 | 0.422 |
-| ft_yolo26n_e30_last | 0.604 | 0.418 | 0.714 | 0.583 | 0.615 | n/a |
+| ft_yolo26n_frz | 0.670 | 0.469 | 0.657 | 0.675 | 0.621 | n/a |
+| ft_yolo26n_frz_truck3 | 0.639 | 0.449 | 0.690 | 0.595 | 0.624 | n/a |
 | ft_yolo26s | 0.659 | 0.466 | 0.789 | 0.617 | 0.637 | 0.494 |
 
 ### Car, bus and truck only
@@ -70,7 +79,8 @@ optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed
 | zero_shot_yolo26n | 0.347 | 0.462 | 0.698 | 0.485 |
 | ft_yolo26n | 0.414 | 0.435 | 0.656 | 0.441 |
 | ft_yolo26n_e30 | 0.401 | 0.404 | 0.618 | 0.410 |
-| ft_yolo26n_e30_last | 0.418 | 0.425 | 0.640 | 0.432 |
+| ft_yolo26n_frz | 0.469 | 0.500 | 0.735 | 0.506 |
+| ft_yolo26n_frz_truck3 | 0.449 | 0.477 | 0.697 | 0.482 |
 | ft_yolo26s | 0.466 | 0.475 | 0.692 | 0.478 |
 
 ### Per class
@@ -80,7 +90,8 @@ optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed
 | zero_shot_yolo26n | 0.816 | 0.549 | 0.741 | 0.493 | 0.000 | 0.000 | 0.440 | 0.344 |
 | ft_yolo26n | 0.864 | 0.595 | 0.815 | 0.533 | 0.479 | 0.350 | 0.262 | 0.178 |
 | ft_yolo26n_e30 | 0.858 | 0.589 | 0.818 | 0.525 | 0.528 | 0.393 | 0.154 | 0.098 |
-| ft_yolo26n_e30_last | 0.862 | 0.606 | 0.843 | 0.567 | 0.530 | 0.397 | 0.183 | 0.101 |
+| ft_yolo26n_frz | 0.885 | 0.619 | 0.858 | 0.571 | 0.507 | 0.379 | 0.431 | 0.308 |
+| ft_yolo26n_frz_truck3 | 0.885 | 0.624 | 0.866 | 0.579 | 0.489 | 0.364 | 0.316 | 0.228 |
 | ft_yolo26s | 0.884 | 0.636 | 0.861 | 0.573 | 0.573 | 0.438 | 0.317 | 0.216 |
 | test boxes | 51596 |  | 6548 |  | 3549 |  | 1630 | |
 
@@ -91,7 +102,8 @@ optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed
 | zero_shot_yolo26n | 0.370 | 0.326 | 0.340 | 0.321 |
 | ft_yolo26n | 0.634 | 0.475 | 0.380 | 0.366 |
 | ft_yolo26n_e30 | 0.638 | 0.456 | 0.354 | 0.363 |
-| ft_yolo26n_e30_last | 0.625 | 0.434 | 0.386 | 0.381 |
+| ft_yolo26n_frz | 0.594 | 0.433 | 0.475 | 0.435 |
+| ft_yolo26n_frz_truck3 | 0.600 | 0.450 | 0.429 | 0.449 |
 | ft_yolo26s | 0.654 | 0.506 | 0.417 | 0.440 |
 
 ### mAP50-95 per condition, car/bus/truck with vans ignored
@@ -101,7 +113,8 @@ optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed
 | zero_shot_yolo26n | 0.563 | 0.456 | 0.490 | 0.434 |
 | ft_yolo26n | 0.684 | 0.497 | 0.403 | 0.450 |
 | ft_yolo26n_e30 | 0.677 | 0.457 | 0.362 | 0.421 |
-| ft_yolo26n_e30_last | 0.709 | 0.437 | 0.396 | 0.448 |
+| ft_yolo26n_frz | 0.689 | 0.448 | 0.513 | 0.472 |
+| ft_yolo26n_frz_truck3 | 0.698 | 0.479 | 0.457 | 0.493 |
 | ft_yolo26s | 0.696 | 0.504 | 0.439 | 0.479 |
 
 ### Training
@@ -110,6 +123,8 @@ optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed
 |---|---|---|---|---|---|---|
 | ft_yolo26n | 14 | 4 | 0.783 | 0.599 | 0.785 | NVIDIA RTX A500 Laptop GPU |
 | ft_yolo26n_e30 | 30 | 7 | 0.788 | 0.624 | 1.568 | NVIDIA RTX A500 Laptop GPU |
+| ft_yolo26n_frz | 30 | 9 | 0.789 | 0.633 | 1.077 | NVIDIA RTX A500 Laptop GPU |
+| ft_yolo26n_frz_truck3 | 30 | 14 | 0.767 | 0.616 | 1.221 | NVIDIA RTX A500 Laptop GPU |
 | ft_yolo26s | 22 | 12 | 0.776 | 0.619 | 2.333 | NVIDIA RTX A500 Laptop GPU |
 
 ### Latency
@@ -124,54 +139,87 @@ optimizer chosen by Ultralytics (AdamW), standard Ultralytics augmentation, seed
 Latency is one 640 px frame at batch 1 through PyTorch `predict`, the mean over 200
 real test frames after 20 warm-up frames, on an idle machine (Intel Core Ultra 7 155H,
 Windows power plan "Balanced"). "Full predict" includes pre- and post-processing.
+**These are detector-only figures:** the 33 frames per second of the nano model is the
+detector alone, not the whole pipeline. End-to-end throughput (reading, detection,
+tracking, rules and drawing) for every runtime variant is in the runtime section below.
+The latency was measured for `ft_yolo26n_e30`; the improvement runs have the same
+architecture and size, so the same cost.
 Training times are not strictly comparable: `ft_yolo26n` used 6 dataloader workers,
 the others 4.
 
 ## What the numbers say
 
-- **Fine-tuning helps the four-class task:** the small model reaches mAP50-95 0.466
-  and the nano 0.401 to 0.418, against 0.347 for the COCO model, which cannot find
-  vans at all.
-- **On car, bus and truck alone, fine-tuning did not beat COCO.** With vans ignored,
-  the zero-shot nano scores 0.485; the fine-tuned nano runs 0.410 to 0.441, and the
-  small model 0.478. Fine-tuning improves car and bus, but truck falls from 0.344 to
-  between 0.10 and 0.22, and rainy scenes fall from 0.490 to between 0.36 and 0.44.
-  The training split has 323 truck boxes and 8 rainy sequences; COCO has many more of
-  both.
-- **The longer nano schedule did not help.** Validation mAP50-95 peaked at epoch 7 and
-  then drifted down to 0.537 by epoch 30, including after the learning rate had
-  decayed and mosaic was switched off. The training loss kept falling. With 50
-  training sequences the model fits those scenes, so more epochs are not the lever;
-  more varied data is.
-- **Validation is a weak judge here.** The 10 validation sequences hold only 35 truck
-  boxes, and truck is a quarter of the mean. The epoch picked by validation (7) scores
-  0.401 on test, the last epoch 0.418. I still select by validation, since choosing by
-  test score would make the test numbers optimistic, but differences under about 0.02
-  between runs should not be read as real.
-- **Small against nano:** +0.048 to +0.065 mAP50-95 for 2.3 times the CPU time. Nano
-  runs at 33 frames per second on this CPU with plain PyTorch, before any export or
-  quantisation; small at 14.5.
+- **Fine-tuning is clearly better at finding vehicles.** Class-agnostic mAP50-95 goes
+  from 0.562 for the COCO model to 0.597 to 0.624 for the fine-tuned nano models and
+  0.637 for the small one. The COCO model was never shown UA-DETRAC's viewpoints, its
+  small, distant vehicles, or its box conventions (vehicles partly hidden behind a bus
+  still get a full box), and its recall is 0.494 against 0.555 to 0.675.
+- **Naming the vehicle is a different matter.** With vans set aside, the first
+  fine-tuned nano runs scored 0.410 to 0.441 on car, bus and truck, below the COCO
+  model's 0.485, while being better at finding vehicles at all. I see three causes;
+  run (a) below confirms the third. UA-DETRAC's categories do not match COCO's: "van"
+  has no COCO counterpart, and "others" (here: truck) mixes lorries, tankers and unusual
+  vehicles, so the fine-tuned model must learn new boundaries between classes from
+  little data. Trucks are rare in training (323 boxes, 0.7 percent) and rain is
+  under-represented (8 of 50 sequences), while COCO saw many of both. And a full
+  fine-tune with AdamW over all layers overwrote much of what the COCO backbone knew:
+  truck AP50-95 fell from 0.344 to 0.098 to 0.178.
+- **Keeping the backbone fixed fixes most of that.** Run (a) freezes the first 10 layers
+  and trains the rest with SGD at a low learning rate. It is the first fine-tuned nano to
+  beat the COCO model on car, bus and truck (0.506 against 0.485), keeps truck at 0.308
+  (COCO 0.344), lifts car, bus and truck in rain from 0.36 to 0.51 (COCO 0.49), and
+  scores 0.469 on four classes, above the small model. The COCO features generalise better than what 50 sequences can
+  teach; the head only needs to learn UA-DETRAC's classes and boxes.
+- **More truck frames did not help trucks on test.** Run (b) adds 990 frames with trucks
+  (four times the truck boxes). Truck AP50-95 on test fell to 0.228 against 0.308 for
+  (a), and four-class mAP to 0.449. The extra frames are neighbours of frames already in
+  the set, from the same 24 sequences, so they add repetition rather than new trucks; the
+  model seems to have fitted those particular trucks. Class-agnostic mAP50-95 is about
+  the same (0.624 against 0.621).
+- **Small against nano:** the small model is still the most accurate (0.637
+  class-agnostic), for 2.3 times the CPU time. With the frozen-backbone recipe the nano
+  is within 0.013 of it on the primary metric.
+
+## Choosing the model: validation is a weak judge here
+
+I select models on validation only and report test scores; choosing by test score would
+make the test numbers optimistic. The rule: highest class-agnostic mAP50-95 on the
+validation split (own evaluator), ties broken by car, bus and truck.
+
+| model | val class-agnostic mAP50-95 | val car/bus/truck (vans ignored) | val 4 classes |
+|---|---|---|---|
+| ft_yolo26n_e30 | 0.746 | 0.634 | 0.604 |
+| ft_yolo26n_frz | 0.736 | 0.627 | 0.599 |
+| ft_yolo26n_frz_truck3 | **0.748** | 0.615 | 0.595 |
+
+Run (b) is selected, by 0.002. That margin means little: the 10 validation sequences
+hold only 35 truck boxes, and on validation the three runs are within 0.02 of each
+other on every view, while on test (a) and (b) are 0.024 to 0.027 above `ft_yolo26n_e30`
+class-agnostic and 0.048 to 0.068 above it on four classes. Validation did not see the
+difference that the frozen backbone makes on the test cameras. A larger or more
+varied validation split (moving truck-rich and rainy sequences into it) is the first
+thing I would change.
 
 ## Trucks are under-represented
 
-Truck is the weakest class in every fine-tuned model (AP50-95 0.10 to 0.22, against 0.34
-for the COCO model). The training split has 323 truck boxes out of 48,386 (0.7
-percent), the validation split 35, while the test split has 1,630. Ways to fix it, in
-the order I would try them:
+Truck is the weakest class in every fine-tuned model. The training split has 323 truck
+boxes out of 48,386 (0.7 percent), the validation split 35, while the test split has
+1,630. What I tried and what I would try next:
 
-1. **Sample truck frames more densely.** Frames are taken every 10th; for sequences
-   with trucks, every frame (or every 2nd) can be added from data already on disk,
-   with repeat-factor sampling so images with rare classes are seen more often.
-2. **Rebalance validation.** Move one or two truck-rich training sequences into
-   validation so model selection is not decided by 35 boxes.
-3. **Add truck images from another source** with a compatible licence, or keep the
-   COCO model's truck knowledge by fine-tuning with a lower learning rate or frozen
-   early layers.
-4. **Merge classes if the use allows it.** The incident rules downstream do not depend
-   on class, and the class-agnostic score (0.597 to 0.637) is what they rely on.
+1. **Keep the COCO knowledge** (tried, run a): freezing the backbone and a low learning
+   rate brought truck from 0.098 to 0.308 AP50-95.
+2. **Sample truck frames more densely** (tried, run b): four times the truck boxes, from
+   the same sequences, lowered truck on test to 0.228. Denser sampling of the same
+   vehicles is not new data.
+3. **Rebalance validation** so model selection is not decided by 35 boxes.
+4. **Add truck images from another source** with a compatible licence.
+5. **Merge classes if the use allows it.** The incident rules do not depend on class,
+   and the class-agnostic score is what they rely on.
 
 ## Error analysis
 
+The error analysis was done on `ft_yolo26n_e30` before the improvement round; the
+patterns are properties of the data and hold for the other runs.
 `python -m incident_detection.evaluation.errors --name ft_yolo26n_e30` counts errors at
 the operating confidence that maximises mean F1 (0.25), draws the 20 test images with
 the most errors, and saves examples of confident background detections.
