@@ -39,10 +39,12 @@ class LabellingQueue:
         detections: np.ndarray,
         model_version: str,
         reason: str = "drift",
+        require_uncertain: bool = True,
     ) -> Path | None:
         """Queue the frame if it holds uncertain detections and the camera's rate allows."""
         scores = detections[:, 4] if len(detections) else np.zeros(0)
-        if not np.any((scores >= UNCERTAIN[0]) & (scores < UNCERTAIN[1])):
+        uncertain = np.any((scores >= UNCERTAIN[0]) & (scores < UNCERTAIN[1]))
+        if require_uncertain and not uncertain:
             return None
         now = time.monotonic()
         with self._lock:

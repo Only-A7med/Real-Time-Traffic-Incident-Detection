@@ -109,6 +109,8 @@ class SceneConfig(_Strict):
 class ModelConfig(_Strict):
     backend: Literal["pytorch", "onnx", "openvino"] = "pytorch"
     weights: str
+    # When set, the production version of this registered model replaces ``weights``.
+    registry_model: str | None = None
     image_size: int = Field(default=640, ge=32)
     confidence: float = Field(default=0.25, ge=0.0, le=1.0)
     iou: float = Field(default=0.5, ge=0.0, le=1.0)

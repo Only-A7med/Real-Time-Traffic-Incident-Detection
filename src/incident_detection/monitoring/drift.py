@@ -74,8 +74,9 @@ class Reference:
 
 
 def histogram(values: np.ndarray, inner_edges: np.ndarray) -> np.ndarray:
-    counts = np.bincount(np.searchsorted(inner_edges, values, side="right"),
-                         minlength=len(inner_edges) + 1).astype(float)  # fmt: skip
+    counts = np.bincount(
+        np.searchsorted(inner_edges, values, side="right"), minlength=len(inner_edges) + 1
+    ).astype(float)
     total = counts.sum()
     return counts / total if total else counts
 

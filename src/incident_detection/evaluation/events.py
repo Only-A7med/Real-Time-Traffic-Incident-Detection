@@ -96,9 +96,13 @@ def cache_path(cache_dir: Path, video: str) -> Path:
 
 
 def cache_tracks(
-    entries: list[VideoEntry], cache_dir: Path, weights: Path, device: str, tracker: str,
+    entries: list[VideoEntry],
+    cache_dir: Path,
+    weights: Path,
+    device: str,
+    tracker: str,
     confidence: float,
-) -> None:  # fmt: skip
+) -> None:
     from incident_detection.detection.ultralytics_backend import UltralyticsDetector
     from incident_detection.pipeline.reader import FrameReader
     from incident_detection.pipeline.runner import detect_array
@@ -320,8 +324,9 @@ def main() -> None:
 
     entries = load_videos()
     if args.command == "cache":
-        cache_tracks(entries, args.cache_dir, args.weights, args.device, args.tracker,
-                     args.confidence)  # fmt: skip
+        cache_tracks(
+            entries, args.cache_dir, args.weights, args.device, args.tracker, args.confidence
+        )
         return
     if args.split != "all":
         entries = [e for e in entries if e.split == args.split]

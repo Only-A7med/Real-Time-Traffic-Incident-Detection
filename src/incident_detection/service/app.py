@@ -183,8 +183,11 @@ def create_app(
     def health() -> dict[str, Any]:
         cameras = {cid: w.status for cid, w in state.workers.items()}
         healthy = all(s in ("starting", "running") for s in cameras.values())
-        return {"status": "ok" if healthy else "degraded", "model_version": state.model_version,
-                "cameras": cameras}  # fmt: skip
+        return {
+            "status": "ok" if healthy else "degraded",
+            "model_version": state.model_version,
+            "cameras": cameras,
+        }
 
     @app.get("/cameras")
     def cameras() -> list[dict[str, Any]]:
