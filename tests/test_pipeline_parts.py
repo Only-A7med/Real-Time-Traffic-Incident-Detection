@@ -149,3 +149,54 @@ def test_pipeline_learns_lane_directions_from_the_first_seconds():
         pipeline.process(Frame(i, i / 25, image))
     assert scene.lanes
     assert all(lane.direction[0] > 0.9 for lane in scene.lanes)
+
+
+def test_shared_detector_never_runs_two_predictions_at_once(monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    import ultralytics
+
+    from incident_detection.detection.ultralytics_backend import UltralyticsDetector
+
+    state = {"inside": 0, "most": 0}
+    guard = threading.Lock()
+
+    class FakeYOLO:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def predict(self, frame, **kwargs):
+            with guard:
+                state["inside"] += 1
+                state["most"] = max(state["most"], state["inside"])
+            time.sleep(0.005)
+            with guard:
+                state["inside"] -= 1
+            boxes = SimpleNamespace(data=_Tensor(np.zeros((0, 6), dtype=np.float32)))
+            return [SimpleNamespace(boxes=boxes)]
+
+    monkeypatch.setattr(ultralytics, "YOLO", FakeYOLO)
+    detector = UltralyticsDetector("fake.pt")
+    frame = np.zeros((10, 10, 3), dtype=np.uint8)
+    threads = [
+        threading.Thread(target=lambda: [detector.predict_array(frame) for _ in range(10)])
+        for _ in range(3)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert state["most"] == 1
+
+
+class _Tensor:
+    def __init__(self, array):
+        self.array = array
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self.array

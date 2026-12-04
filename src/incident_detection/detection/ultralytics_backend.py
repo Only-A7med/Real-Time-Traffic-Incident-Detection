@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -27,18 +28,24 @@ class UltralyticsDetector:
         self.iou = iou
         self.device = device
         self.model_version = model_version or Path(weights).stem
+        # The service shares one detector between its camera threads. An Ultralytics model
+        # keeps per-call state in its predictor and is not safe to call from several
+        # threads at once, so calls are serialised; the CPU is the limit either way, and
+        # each call already uses several cores.
+        self._lock = threading.Lock()
 
     def predict_array(self, frame: np.ndarray) -> np.ndarray:
         """(N, 6) array of x1, y1, x2, y2, score, class, in frame pixels."""
-        result = self.model.predict(
-            frame,
-            imgsz=self.image_size,
-            conf=self.confidence,
-            iou=self.iou,
-            device=self.device,
-            verbose=False,
-        )[0]
-        return result.boxes.data.cpu().numpy().astype(np.float32)[:, :6]
+        with self._lock:
+            result = self.model.predict(
+                frame,
+                imgsz=self.image_size,
+                conf=self.confidence,
+                iou=self.iou,
+                device=self.device,
+                verbose=False,
+            )[0]
+            return result.boxes.data.cpu().numpy().astype(np.float32)[:, :6]
 
     def predict(self, frame: np.ndarray) -> list[Detection]:
         return [
