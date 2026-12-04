@@ -174,10 +174,14 @@ def scene_for(entry: VideoEntry, cached: Path) -> tuple[Scene, dict[str, dict[st
 
 
 def run_rules(
-    entry: VideoEntry, cached: Path, thresholds: dict[str, dict[str, float]]
+    entry: VideoEntry,
+    cached: Path,
+    thresholds: dict[str, dict[str, float]],
+    enabled: tuple[str, ...] = EVENT_TYPES,
 ) -> list[Event]:
     scene, scene_thresholds = scene_for(entry, cached)
-    engine = EventEngine(scene, build_rules(merge_thresholds(thresholds, scene_thresholds)))
+    rules = build_rules(merge_thresholds(thresholds, scene_thresholds), enabled)
+    engine = EventEngine(scene, rules)
     store = TrackStore()
     for timestamp, boxes in replay(cached):
         engine.update(timestamp, store.update(timestamp, boxes))
@@ -289,11 +293,12 @@ def evaluate(
     labels: list[Label],
     cache_dir: Path,
     thresholds: dict[str, dict[str, float]],
+    enabled: tuple[str, ...] = EVENT_TYPES,
 ) -> tuple[dict[str, object], dict[str, list[Event]]]:
     predictions, durations = {}, {}
     for entry in entries:
         cached = cache_path(cache_dir, entry.video)
-        predictions[entry.video] = run_rules(entry, cached, thresholds)
+        predictions[entry.video] = run_rules(entry, cached, thresholds, enabled)
         timestamps = np.load(cached)["timestamps"]
         durations[entry.video] = float(timestamps[-1]) if len(timestamps) else 0.0
     return score(entries, labels, predictions, durations), predictions

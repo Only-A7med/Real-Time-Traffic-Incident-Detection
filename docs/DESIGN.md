@@ -1,0 +1,212 @@
+# Design
+
+This document explains how the system is put together and why. Measured numbers live in
+[RESULTS.md](RESULTS.md); dataset preparation is in [DATA.md](DATA.md).
+
+## Overview
+
+```
+camera / video file
+      |
+      v
+FrameReader (thread, drop-oldest queue) ----> ClipBuffer (last 10 s, JPEG)
+      |                                             |
+      v                                             |
+Detector (OpenVINO / ONNX Runtime / PyTorch)        |
+      |                                             |
+      v                                             |
+Tracker (ByteTrack)                                 |
+      |                                             |
+      v                                             |
+TrackStore (history and kinematics)                 |
+      |                                             v
+EventEngine (four rules, event lifecycle) --> alerts: SQLite, WebSocket, MP4 clip
+      |
+      v
+Prometheus metrics --> drift monitor --> labelling queue --> retraining --> model registry
+```
+
+Each camera runs this chain in its own worker thread inside one FastAPI process. A
+detector instance is shared by all workers of a process; trackers, track stores and event
+engines are per camera.
+
+## Frame reading
+
+The reader runs in its own thread and hands frames to the worker through a queue of four
+frames. For a live source the queue drops the oldest frame when it is full: if processing
+falls behind, the system skips frames rather than building up lag, so an alert always
+refers to what the camera sees now. For a file read offline (evaluation, demo) nothing is
+dropped. Timestamps come from the frame index and the source frame rate, so every rule
+works in seconds, not frames, and a 25 fps camera and a 30 fps camera use the same
+thresholds.
+
+## Detection
+
+A YOLO26 nano model fine-tuned on UA-DETRAC (four classes: car, bus, van, truck). The
+reasons for the nano size, the fine-tuning recipe and the comparison with the pretrained
+COCO model are in RESULTS.md. The detector sits behind a small interface
+(`predict_array(frame) -> (N, 6)`) so PyTorch, ONNX Runtime and OpenVINO variants are
+interchangeable; the exported variants use dynamic input shapes, so a 960x540 frame is
+letterboxed to 640x384 instead of being padded to a 640x640 square.
+
+The detection threshold in the pipeline is low (0.1). ByteTrack uses low-confidence
+detections in its second association step to keep tracks alive through partial
+occlusion; it applies its own high threshold before starting new tracks.
+
+## Tracking
+
+ByteTrack through Ultralytics' implementation, fed from the detection array so any
+detector backend can drive it. The track buffer (how long a lost track can be recovered)
+is set in seconds and scaled to the video's frame rate. ByteTrack against BoT-SORT is
+measured in RESULTS.md; I chose by IDF1 and speed, because the event rules depend on a
+vehicle keeping one identity for many seconds more than on any single box.
+
+## Track store and kinematics
+
+Every track keeps a bounded history of boxes and timestamps. From it:
+
+- **Velocity** is the least-squares slope of the box centre over a short window, which
+  is robust to a single jittery box, unlike a difference of two positions.
+- **Speed** is normalised by box height: heights per second. A car 100 px tall near the
+  camera and a car 20 px tall far away moving at the same real speed get the same
+  normalised speed, so one threshold works across the depth of the image and across
+  camera resolutions without calibrating metres.
+- **Heading** is the unit vector of the velocity; it is undefined below a minimum speed,
+  because the direction of a nearly stationary box is noise.
+- **Zone membership** uses the bottom-centre of the box, the point closest to where the
+  vehicle touches the road. The box centre of a tall bus can sit over the next lane.
+
+Tracks are only considered by the rules once they are 1 s old and inside the road
+polygon; this removes most short-lived false detections.
+
+## Scene configuration
+
+Each camera has a YAML file with a road polygon, lane zones with an expected direction,
+congestion regions with a capacity, zones where stopping is normal (`stop_allowed`), and
+per-rule threshold overrides. Setting up a camera by hand only requires the road polygon.
+Lane directions are learned: the calibration script (or the pipeline itself during its
+first 30 s) collects headings of moving tracks, splits the road into a grid of cells and
+keeps the cells whose headings agree (dominant direction with at least 80 percent
+consistency and 30 samples). Cells with two-way or turning traffic are left out, which
+means wrong-way detection is simply not applied there instead of raising false alarms.
+
+## Event rules
+
+All four rules implement one interface: given the time and the current tracks, return
+the set of active *signals* (what is true right now). A shared event engine turns signals
+into events with a lifecycle:
+
+- **debounce**: a signal must hold for this long before the event starts;
+- **end grace**: an event ends only after its signal has been absent this long;
+- **cooldown**: after an event ends, the same subject cannot raise the same event type
+  again for this long;
+- a pending signal may drop out for up to 1 s without resetting its debounce clock, so a
+  single missed detection does not restart a 15 s congestion count.
+
+Keeping the lifecycle out of the rules makes the rules short, testable conditions and
+makes their behaviour on flicker identical.
+
+**Stopped vehicle.** Speed below 0.1 heights per second for 10 s, with total drift under
+half a box height. A vehicle in a queue is normal, so the rule is suppressed inside
+`stop_allowed` zones, inside a congestion region that is congested, and when at least two
+other slow vehicles are in the same region (a queue at a red light that does not reach
+the congestion count). The suppression is what the red-light unit test checks.
+
+**Wrong-way driving.** The track must be in a lane zone with a known direction, moving
+(above 0.3 heights per second), and its heading must point against the zone (cosine below
+-0.5) in each of three sub-windows over at least 2 s and 2 box heights of travel. Asking
+for all sub-windows rather than the average stops a turning vehicle, whose heading sweeps
+through the opposite direction only briefly, from triggering.
+
+**Accident.** A crash has no single visual signature, so several triggers propose a
+candidate and a confirmation step decides:
+
+- sudden deceleration: a moving vehicle (above 0.5 heights per second) loses more than
+  70 percent of its speed within 0.5 s;
+- collision: two boxes overlap (IoU above 0.1) while they were closing in on each other
+  faster than 0.5 heights per second;
+- abnormal shape: the box aspect ratio moves more than 60 percent from the track's median
+  (a vehicle on its side or spinning);
+- abnormal heading: a moving vehicle points more than 60 degrees away from its lane.
+
+A candidate is confirmed when at least one involved vehicle then stays stopped for 3 s;
+candidates that share a vehicle are merged so that one crash is one event, and confidence
+grows with the number of distinct triggers. The confirmation is what separates a crash
+from hard braking in traffic.
+
+**Congestion.** Per congestion region: at least `capacity` vehicles and a mean speed
+below 0.3 heights per second, sustained for 15 s; it ends when the condition has been
+false for 15 s. Both durations are the engine's debounce and end grace.
+
+## Threshold tuning
+
+The event set is split by video into a tuning part and a held-out part before any rule
+was run on it. Thresholds were changed only by looking at the tuning part; the held-out
+part was scored once with the final values. Tuning is a small grid search per rule over
+the parameters that matter most for that rule, picking the setting with the best F1 on
+the tuning videos and, between equals, the one closest to the starting values. The
+final values are in `configs/events.yaml` and listed in RESULTS.md.
+
+An event prediction counts as correct if it starts between 3 s before the labelled start
+and 3 s after the labelled end. Rules have built-in durations (a stopped vehicle needs
+10 s before it can exist), so measuring only the distance between start times would
+penalise the definition rather than the detection; the median delay between labelled and
+predicted start is reported separately.
+
+## Service
+
+FastAPI, one process. At start-up it loads the application configuration, builds the
+detector (the production model from the registry if one is configured, otherwise the
+configured file) and starts one worker per camera. Alerts are stored in SQLite and pushed
+to dashboard clients over a WebSocket; the worker thread hands messages to the event loop
+with `call_soon_threadsafe`. Each worker keeps the last 10 s of annotated frames as JPEG
+in memory; when an event starts, the frames from 5 s before are kept and the following
+5 s are added, then a background thread encodes an H.264 MP4 with FFmpeg and records the
+clip path on the alert.
+
+The dashboard is one static page (HTML, CSS and JavaScript, no build step): MJPEG live
+view, alert list with filters, clip player.
+
+## Monitoring and drift
+
+Prometheus metrics cover throughput (frames, FPS, dropped frames), latency per stage,
+what the detector sees (detections per frame, mean confidence, share of low-confidence
+detections), alerts by type, the model version and the drift scores.
+
+Live accuracy cannot be measured without labels. What can be measured is whether the
+detector's output still looks like it did on the test split: the distribution of
+confidences, of detections per frame and of box heights. The drift monitor compares a
+rolling window (1,500 frames, about a minute) with reference distributions from the test
+split using the Population Stability Index over ten quantile bins. Above 0.25 on any
+feature the camera is flagged.
+
+This is a proxy with known limits. Night falling, rain, a moved or zoomed camera and a
+dirty lens all shift these distributions, and those are the situations in which the
+detector is most likely to be wrong. But a shift can be harmless (a quiet road at night
+has fewer detections and is still detected well), and a model can degrade without any
+shift (it confidently detects the wrong things). The flag is therefore used to decide
+which frames are worth labelling, not as a measurement of accuracy.
+
+## Retraining loop
+
+While a camera is flagged, frames that contain detections between 0.25 and 0.6
+confidence (the ones the model is unsure about) are saved to a labelling queue, at most
+one per camera every 2 s. An export script turns the queue into Label Studio tasks with
+the model's boxes as pre-annotations; after review, an import script writes a YOLO
+dataset, split by camera into training and test parts.
+
+The retraining script fine-tunes the production model on the original training data plus
+the new frames, then evaluates the candidate and the current model on two sets: the fixed
+UA-DETRAC test split and the new labelled test frames. The candidate is registered in the
+MLflow model registry either way, but promoted to the `production` alias only if it is
+better on both: better on the new frames alone could mean it forgot the old cameras, and
+better on the old split alone means the new labels did not help. The service resolves the
+`production` alias at start-up.
+
+## What I would change with more time
+
+- Learn lane directions continuously rather than once, so a camera that is moved recovers
+  without a restart.
+- Replace the hand-set accident triggers with a small classifier on track features,
+  trained on more crash footage than the few clips available here.
+- Run the detector on several cameras in one batch to use the CPU better.
