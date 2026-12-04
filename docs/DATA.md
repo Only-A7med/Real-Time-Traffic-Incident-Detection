@@ -72,26 +72,72 @@ accident rule. Its terms are non-commercial research use.
 ## Event evaluation set
 
 No public dataset has fixed-camera footage labelled with all four event types, so I built
-a small set from what is available: `data/events/videos.csv` lists the videos and
-`data/events/annotations.csv` the labelled events (video, type, start and end in seconds
-from the start of the clip). The videos are split before any rule was run on them:
-13 for tuning thresholds and 18 held out for the reported numbers.
+a set from what is available: `data/events/videos.csv` lists the videos and
+`data/events/annotations.csv` the labelled events. The videos are split by source video
+before any rule is run on them, 43 for tuning and selecting thresholds and 52 held out for
+the reported numbers; two shots cut from the same CADP video, and two news edits of one
+crash, always share a split.
 
-| type | labelled events | source | how the labels were made |
+### What counts as one incident
+
+A crash is rarely one vehicle. The cars that hit each other stop, and then the traffic
+behind them stops too. My first labels marked the crash only, so every alert about a car
+queued behind it was counted as a false alarm, and every alert about the crash itself was
+credited whichever car it was about. The labels now follow one definition: **an incident
+is the vehicle or vehicles that cause it, plus the vehicles that stopped because of it.**
+Each label therefore has two areas, both as boxes in the clip's pixels at the moment the
+causing vehicles come to rest:
+
+- `box` covers the causing vehicles. An alert matches the label only if it is about a
+  vehicle overlapping this box (grown by 25 percent, since the vehicles still shift a
+  little after the reference frame).
+- `region` also covers the vehicles stopped because of the incident. An alert about one
+  of them inside the label's time window is neither a detection nor a false alarm: those
+  vehicles really are stopped, and the incident they belong to is already labelled.
+
+The boxes were made from the cached tracks: for each incident I noted the ids of the
+causing (and the stopped) vehicles on a contact sheet with the tracker's ids drawn on,
+and the box is the union of those tracks' boxes at the reference time. Where the tracker
+never followed a vehicle, I drew the box by hand in pixels.
+
+Other rules applied while labelling:
+
+- a shot that starts with the crash already over (vehicles at rest, impact not visible)
+  is labelled stopped vehicle, not accident: no rule could see the impact;
+- crashes that involve only motorcycles, bicycles or pedestrians are left out, because
+  the detector has no class for them; shots from moving or dashboard cameras, zoomed
+  replays and shots whose crash cannot be made out at 360 px were dropped (18 clips);
+- an accident alert counts for a stopped-vehicle label (the vehicle is stopped and the
+  alert is about it), but a stopped-vehicle alert does not count for an accident.
+
+| type | tuning | held-out | source |
 |---|---|---|---|
-| accident | 10 | CADP preview clips, one camera shot around the crash (`evaluation.shots` finds the cuts) | impact time by eye from timestamped contact sheets and frame stepping; the event lasts until the clip ends |
-| stopped vehicle | 7 | 4 CADP clips (crashed vehicle at rest), 3 UA-DETRAC sequences | CADP by eye; UA-DETRAC from the annotated tracks with the rule's definition, then checked by eye (a car stopped at the lane edge, a police tow truck parked twice) |
-| wrong-way driving | 6 | synthetic: UA-DETRAC test videos that play backwards for their last 12 s (`evaluation.event_clips`) | the reversal time; reported separately because the footage is synthetic |
-| congestion | 4 | UA-DETRAC test sequences | the annotated tracks with the rule's definition (at least 8 vehicles, mean speed under 0.3 heights per second, for 15 s) |
+| accident | 34 | 32 | CADP preview clips, one camera shot around the crash (`evaluation.shots` finds the cuts); impact time by eye |
+| stopped vehicle | 2 | 7 | CADP shots that start after the crash; UA-DETRAC from the annotated tracks, checked by eye (a car stopped at the lane edge, a police tow truck parked twice) |
+| wrong-way driving | 2 | 4 | synthetic: UA-DETRAC test videos that play backwards for their last 12 s (`evaluation.event_clips`) |
+| congestion | 2 | 2 | UA-DETRAC test sequences, from the annotated tracks with the rule's definition |
 
-27 events, short of the 30 I aimed for. CADP's preview clips are edited news footage:
-many are duplicates of the same crash (three IDs show one video), and most contain cuts,
-zooms and replays. Only single-camera shots with a visible impact were kept; snow
-pile-ups where the impact cannot be placed in time were left out. Labels made from
-annotated tracks share the rule's definition, so they test the detector and tracker
-feeding the rule more than the definition itself; the accident and stopped-vehicle
-labels made by eye do not have that bias.
+The held-out part keeps videos with no incident on purpose: 10 UA-DETRAC junction and
+road videos with no crash or stopped vehicle, and 3 CADP shots of busy junctions with no
+incident in view. Without them, a false alarm rate would only measure crash scenes.
+
+The labels before this revision (27 events) were re-scored with the same definition: the
+accident and stopped-vehicle labels that described one crash twice became one accident
+label, and every label got its box and region. 62 new labels come from a second pass
+over CADP, including 2 crashes I found in tuning clips that had been labelled as having
+none.
+
+### Negatives for the accident classifier
+
+`data/events/negatives.csv` lists 19 UA-DETRAC test sequences that no other part of the
+project uses. They are junction and road scenes with red-light queues, buses and turning
+traffic, and no crash. They are only used as negatives when training the accident
+classifier and in its cross-validation, never in the reported evaluation.
+`evaluation.accident_model` builds their videos from the frames into
+`$TID_DATA_ROOT/videos/negatives`.
 
 ## AI City Challenge anomaly track
 
-Access needs a request form, so it is not used. It is optional for this project.
+Access needs a request form, so it is not used: `$TID_DATA_ROOT/raw/aicity` does not
+exist on my machine. Its anomaly videos (stalled vehicles and crashes on highways) would
+be the natural next source of incident labels from fixed cameras.

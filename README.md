@@ -10,20 +10,23 @@ an eye on the model once it is deployed. One camera runs in real time (33 FPS en
 at 960x540) on a laptop CPU, without a GPU.
 
 **Where it stands:** detection, tracking, the runtime and the service work and are
-measured. Of the event rules, wrong-way detection (tested on synthetic reversals) and
-congestion detection work on simple scenes; stopped-vehicle and accident detection do
-not yet find the labelled events on the held-out videos, and every rule raises far too
-many false alarms at busy junctions. The numbers and their causes are below and in
-[docs/RESULTS.md](docs/RESULTS.md).
+measured. Accident detection, now a gradient boosted trees classifier over track
+features, finds 13 of 32 held-out crashes on the right vehicles at 17 false alarms per
+hour; stopped-vehicle detection finds only 1 of 7 held-out stopped vehicles. Wrong-way
+detection (tested on synthetic reversals) and congestion detection work on simple
+scenes, and wrong-way detection still raises many false alarms at busy junctions. The
+numbers and their causes are below and in [docs/RESULTS.md](docs/RESULTS.md).
 
 ![Demo: annotated traffic video with tracked vehicles and an alert](docs/figures/demo.gif)
 
 A UA-DETRAC clip that plays backwards from 60 s, so traffic suddenly drives against the
 lane directions the system learned in its first 30 s; the wrong-way alert is the
-magenta box. The full demo (all four event types, 54 s) is built with
-`python -m incident_detection.pipeline.demo`. The clips were picked after the evaluation
-to show each event type (the two crash clips come from the tuning videos) and are not a
-measure of accuracy.
+magenta box. The full demo (66 s) is built with
+`python -m incident_detection.pipeline.demo`: wrong way, congestion, a rollover at a
+junction from the held-out videos that the evaluation detected, and two crash clips
+from the tuning videos (in the last one the alert is on a pickup stopped behind the
+crash, not on the crashed cars). The clips were picked after the evaluation to show each
+event type and are not a measure of accuracy.
 
 ## How it works
 
@@ -33,7 +36,7 @@ flowchart LR
     reader --> det[Detector<br/>YOLO26 nano, ONNX Runtime]
     det --> trk[Tracker<br/>BoT-SORT]
     trk --> store[Track store<br/>speed, heading, history]
-    store --> rules[Event rules<br/>stopped, accident,<br/>wrong way, congestion]
+    store --> rules[Event rules<br/>stopped, accident classifier,<br/>wrong way, congestion]
     rules --> alerts[Alerts<br/>SQLite, WebSocket, MP4 clip]
     alerts --> dash[Dashboard]
     det --> metrics[Prometheus metrics]
@@ -50,10 +53,12 @@ flowchart LR
   benchmarked too).
 - **Tracking:** BoT-SORT without camera motion compensation (the cameras are fixed),
   chosen over ByteTrack and full BoT-SORT by IDF1 and speed.
-- **Events:** four rules over track kinematics. Speeds are measured in box heights per
-  second, so one set of thresholds works near and far from the camera and at any
-  resolution. Lane directions are learned from the first 30 s of traffic, so a new
-  camera needs only a road outline.
+- **Events:** rules over track kinematics, with a small gradient boosted trees
+  classifier deciding whether a vehicle that has just stopped crashed. Speeds are
+  measured in box heights per second, so one set of thresholds works near and far from
+  the camera and at any resolution. Lane directions and places where vehicles normally
+  stop are learned from the traffic itself, so a new camera needs only a road outline.
+  Alerts that overlap in space and time are grouped into one incident.
 - **Service:** FastAPI with one worker thread per camera, alerts in SQLite, live push
   over WebSocket, an MJPEG stream and a 10 s H.264 clip per alert.
 - **Monitoring:** Prometheus metrics and a Grafana dashboard; drift in the detector's
@@ -71,18 +76,21 @@ The reasoning behind each part is in [docs/DESIGN.md](docs/DESIGN.md).
 | Detection by class, mAP50-95 (car, bus, van, truck) | same | 0.449 (truck AP50-95 only 0.228, see Limitations) |
 | Tracking (BoT-SORT, no camera motion compensation) | 40 UA-DETRAC test sequences, 56,167 frames | MOTA 0.718, IDF1 0.794, HOTA 0.693 |
 | End to end on the CPU (Core Ultra 7 155H), 960x540 | 15 s of a test video after lane learning | **33.6 FPS** (target 20); detector alone 14.4 ms per frame |
-| Stopped vehicle, held-out videos | 4 labelled events in 15 minutes | 0 found on the right vehicle (2 alerts in the time window were about other vehicles), 20 false alarms |
-| Wrong way, held-out videos | 4 synthetic events (the end of a video played backwards, so all traffic reverses at once: an easy case) | 3 found, 18 false alarms |
+| Accident, held-out videos | 32 crashes in CADP clips, 52 videos (28 minutes) | **13 found** on the right vehicles (recall 0.41), 8 false alarms (17.3 per hour) |
+| Stopped vehicle, held-out videos | 7 labelled events | 1 found (recall 0.14), 6 false alarms (12.9 per hour) |
+| Wrong way, held-out videos | 4 synthetic events (the end of a video played backwards, so all traffic reverses at once: an easy case) | 3 found, 18 false alarms (38.8 per hour) |
 | Congestion, held-out videos | 2 labelled events | 1 found, 2 false alarms |
-| Accident, held-out videos | 6 crashes in CADP clips | 0 found (1 alert in the time window was a reflection), 45 false alarms |
 
-Event thresholds were tuned on 13 videos and scored on 18 held-out videos; every alert
-credited as a detection was also checked by eye for whether it is about the right
-vehicle, because the labels have a time but no position. The event set is small (27
-labelled events, 14 of them labelled by eye and 6 synthetic), so the recall figures are
-coarse. The false alarms are the main weakness: they are many, but concentrated in a
-few scenes (12 of the 18 wrong-way false alarms come from one junction video, and 11 of
-the 20 stopped-vehicle ones are real cars standing in the queue behind a crash).
+An incident is the vehicle or vehicles that cause it plus the vehicles stopped because
+of it; every label has a box around the causing vehicles, and an alert counts only if it
+is raised in the label's time window about a vehicle in that box. Alerts about the
+traffic stopped behind a crash are part of the incident, neither detections nor false
+alarms. The event set has 85 labelled events in 95 videos, split by source video; all
+rule settings and the accident classifier were selected on the 43 tuning videos (with
+grouped cross-validation for the classifier), and the 52 held-out videos were scored
+once. The targets for stopped vehicles and accidents were recall 0.5 and under 20 false
+alarms per hour: both meet the false alarm target and miss the recall target. 12 of the
+18 wrong-way false alarms come from one junction video.
 
 mAP50-95 is the detection average precision averaged over box-overlap thresholds from
 0.5 to 0.95; MOTA, IDF1 and HOTA are the standard multi-object tracking scores
@@ -108,6 +116,12 @@ cp .env.example .env               # set TID_DATA_ROOT (default ~/traffic-data)
 python -m incident_detection.detection.export   # writes the ONNX model the configuration loads
 python -m incident_detection.data.videos --sequences MVI_40701 MVI_40742 MVI_40904  # the service's cameras
 ```
+
+The accident rule also needs its classifier
+(`$TID_DATA_ROOT/models/accident_classifier.joblib`), trained from the event evaluation
+set with `evaluation.accident_model` (see [Reproducing the results](#reproducing-the-results)).
+Without it the other three rules run as usual and the accident rule raises nothing,
+with a warning in the log.
 
 With a detector in place, any road video can be processed. Run the pipeline on a video
 and write an annotated copy and the alerts:
@@ -170,6 +184,9 @@ python -m incident_detection.data.videos --sequences     $(grep -rohE 'videos/MV
 python -m incident_detection.evaluation.event_clips        # event set: CADP cuts, reversed videos
 python -m incident_detection.evaluation.events cache
 python -m incident_detection.evaluation.tune               # tuning videos only; rewrites configs/events.yaml
+python -m incident_detection.evaluation.accident_model negatives   # junction negatives for the classifier
+python -m incident_detection.evaluation.accident_model features
+python -m incident_detection.evaluation.accident_model train       # grouped cross-validation, threshold, model
 python -m incident_detection.evaluation.events evaluate --split heldout
 python -m incident_detection.detection.export              # ONNX, OpenVINO FP32 and INT8
 python -m incident_detection.evaluation.runtime --sizes 640 480
@@ -220,21 +237,20 @@ tests/              unit and integration tests (synthetic data, no model needed)
 
 ## Limitations
 
-- **False alarms at junctions.** Queues at red lights look like stopped vehicles and,
-  with overlapping boxes, like crashes; turning traffic looks like wrong-way driving.
-  On the held-out videos this gives 70 to 175 false alarms per hour for three of the
-  four event types. A real camera would be set up with stop-allowed zones (`stop_allowed_zones`) and a road
-  polygon that leaves out the junction box; I did not do that for the held-out scenes,
-  because it would have meant tuning on them.
-- **Accident detection does not work.** Hand-set triggers (sudden deceleration, box
-  overlap, shape and heading changes) confirmed by the vehicle staying stopped find none
-  of the 6 held-out crashes, and the crashed vehicles at rest in those clips are not
-  found as stopped vehicles either. Crashes often stop the traffic around them too,
-  which the queue check reads as a queue, and some involve motorcycles, which the detector does not
-  detect. A learned classifier on track features would need far more crash footage
-  than the few CADP clips used here.
-- **Small evaluation set.** 27 labelled events in 26 minutes of video; 14 labels made by
-  eye on CADP news footage, the 6 wrong-way events made by playing videos backwards.
+- **Accident recall is 0.41.** Most missed crashes are seen and scored by the
+  classifier, but below the threshold that keeps false alarms under 15 per hour on the
+  tuning videos; in a few, the tracker never follows a crashed vehicle from moving to
+  stopped. The classifier is trained on 34 crashes, and crashes that involve only
+  motorcycles are out of reach because the detector has no motorcycle class.
+- **Stopped vehicles are mostly missed** (1 of 7 held-out): a vehicle is only flagged
+  as the head of a queue that formed after it stopped, and several of the labelled ones
+  stopped among slowing traffic.
+- **Wrong-way false alarms at junctions.** Small distant vehicles turning through lane
+  cells learned from one direction; the filters for them exist but were not enabled,
+  because the tuning videos gave no evidence for them.
+- **Small evaluation set.** 85 labelled events in 49 minutes of video, the crashes from
+  CADP news footage labelled by eye, the 6 wrong-way events made by playing videos
+  backwards.
 - **Drift monitoring is unvalidated for false flags.** It reacts clearly to blur;
   darkening could not be told apart from normal variation at the window lengths I could
   test, and on short clips it also flags unchanged cameras; the deployed windows are longer

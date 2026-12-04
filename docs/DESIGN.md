@@ -117,50 +117,95 @@ into events with a lifecycle:
 Keeping the lifecycle out of the rules makes the rules short, testable conditions and
 makes their behaviour on flicker identical.
 
-The values below are the starting values each rule was designed with. Several were
-changed by tuning (a stopped vehicle's maximum speed 0.05; wrong way's cosine -0.7 over
-3 s; for accidents the overlap 0.05, the moving window 1 s, the minimum box height 0.08
-of the frame height and the queue radius 12 box heights); the deployed values are in
-`configs/events.yaml` and RESULTS.md.
+**Incidents.** One crash used to produce a handful of alerts: an accident for the car
+that hit, stopped-vehicle events for both cars, and more for the traffic stopped behind
+them. The engine now groups stopped-vehicle and accident events into *incidents*: an
+event whose area overlaps an active incident's area (grown by half its size) within 20 s
+of that incident's last activity joins it instead of raising its own alert. Only the
+first event of an incident raises an alert; the later ones are attached to it, and an
+accident joining a stopped-vehicle incident upgrades the incident to an accident (the
+service and dashboard show it as one alert with a changed type).
+
+**Scene memory.** Each camera learns two things about its own scene from the tracks as
+it runs, on a 9 x 16 grid (`scene/memory.py`). A *normal-stopping* cell is one where at
+least two different vehicles have stood for 3 s or more and later driven off: a stop
+line, a bus stop. A crash is a place where vehicles stop and stay, so it never becomes
+one. A *junction* cell is one with plenty of moving traffic (40 samples or more) whose
+headings do not agree. Nothing has to be drawn by hand, and the memory keeps growing for
+as long as the camera runs; in the evaluation it starts empty for every video.
+
+The values below are the starting values each rule was designed with. The deployed
+values, selected on the tuning videos only, are in `configs/events.yaml` and RESULTS.md.
 
 **Stopped vehicle.** Speed below 0.1 heights per second for 10 s, with total drift under
-half a box height. A vehicle in a queue is normal, so the rule is suppressed inside
-a zone where stopping is normal, inside a congestion region that is congested, and
-when at least two
-other slow vehicles are in the same region (a queue at a red light that does not reach
-the congestion count). The suppression is what the red-light unit test checks.
+half a box height. Most stopped vehicles are waiting, so what matters is where a vehicle
+is in its queue:
+
+- a vehicle with another stopped vehicle ahead of it (along the direction it was driving
+  before it stopped) never raises on its own;
+- the front vehicle of a queue (two or more slow vehicles within 6 box heights) raises
+  only if it stopped at least 1 s before the vehicles behind it, so the queue built up
+  behind it; the queue is attached to its alert;
+- the front vehicle, or a vehicle stopped alone, is ignored if its own cell or the next
+  one ahead is a learned normal-stopping zone or a junction, or a configured
+  `stop_allowed_zone`, or if it is in a congested region (a jam is reported as congestion).
+
+Before this the rule was suppressed whenever two other slow vehicles were near, which
+also suppressed the very incidents it should find: a broken-down vehicle soon has a
+queue behind it. Two filters came from the tuning false alarms: boxes shorter than a set
+fraction of the frame height are not judged (a few pixels of jitter on a distant car
+hide whether it is standing or crawling), and boxes touching the top, left or right edge
+of the frame are not judged (mostly cars parked at the border, cut off). The bottom edge
+is kept, because a crash close to the camera is often cut off there.
 
 **Wrong-way driving.** The track must be in a lane zone with a known direction, moving
 (above 0.3 heights per second), and its heading must point against the zone (cosine below
 -0.5) in each of three sub-windows over at least 2 s and 2 box heights of travel. Asking
-for all sub-windows rather than the average stops a turning vehicle, whose heading sweeps
-through the opposite direction only briefly, from triggering.
+for all sub-windows rather than the average stops most turning vehicles, whose heading
+sweeps through the opposite direction only briefly. Three optional filters target the
+false alarms seen on the held-out junctions in the first evaluation: a minimum box
+height, a minimum number of learned lane cells before the rule arms, and skipping a
+track whose heading keeps rotating the same way over the window (a turning arc). They
+are parameters like the others; on the tuning videos none of them changed the result,
+so tuning left them off (RESULTS.md).
 
-**Accident.** A crash has no single visual signature, so several triggers propose a
-candidate and a confirmation step decides:
+**Accident.** Hand thresholds on single cues did not survive new cameras: braking at a
+red light looks like a sudden stop, a bus passing in front of a car looks like two boxes
+colliding, a car turning at a junction looks like an abnormal heading. On the held-out
+videos the tuned hand rule raised 175 false alarms per hour. So the rule now only decides
+*when to look*, and a small classifier decides.
 
-- sudden deceleration: a moving vehicle (above 0.5 heights per second) loses more than
-  70 percent of its speed within 0.5 s;
-- collision: two boxes overlap (IoU above 0.1) while they were closing in on each other
-  faster than 0.5 heights per second;
-- abnormal shape: the box aspect ratio moves more than 60 percent from the track's median
-  (a vehicle on its side or spinning);
-- abnormal heading: a moving vehicle points more than 60 degrees away from its lane.
+A vehicle becomes a *candidate* when it is slow now (under 0.3 heights per second) after
+having moved at 0.5 heights per second or more in the last 6 s. Every 0.5 s each
+candidate is described by 20 window features (`events/accident_features.py`):
 
-A candidate is confirmed when at least one involved vehicle then stays stopped for 3 s
-**while the traffic around it does not**: if two or more other vehicles within a few box
-heights (the queue radius: 5 at the start, 12 after tuning) are also slow, the stop is
-a queue, not a crash. Candidates that share a vehicle
-are merged so that one crash is one event, and confidence grows with the number of
-distinct triggers.
+- its own motion: speed before, speed now, the fraction of speed lost, the hardest
+  deceleration, how long it has been stopped, the change of heading and of box shape;
+- its most overlapping neighbour (the partner): their overlap, how fast they were
+  closing, whether the partner stopped too and how sharply;
+- the traffic around it: how many neighbours there are and what share is slow, how many
+  of them stopped *after* it did, whether it is the head of its queue;
+- the place: a learned normal-stopping zone or junction ahead, the cosine to the lane
+  direction;
+- whether its track was stitched (below) and across how long a gap.
 
-The first version had no queue check, and on the tuning videos its best F1 was 0.037,
-almost all of it false alarms at junctions: braking hard into a queue and then standing still
-passes every other test, and the boxes of queued cars overlap in perspective. Two more
-conditions came out of the same analysis. Vehicles shorter than a set fraction of the
-frame height are ignored, because a pixel of jitter on a car 16 px tall reads as a large
-change of speed. And a sudden deceleration must follow sustained motion, measured over a
-longer window than the drop itself. All three are parameters tuned like the others.
+A gradient boosted trees classifier (scikit-learn's `HistGradientBoostingClassifier`,
+depth 3, 200 iterations) turns the features into a probability. When it reaches the
+threshold (for the number of scoring steps in a row set by `confirm_steps`), an accident
+is raised for the vehicle and its partner and lasts while the vehicle stays stopped.
+The model file lives in `$TID_DATA_ROOT/models/accident_classifier.joblib` with the list
+of features it was trained on; a model trained on other features is refused, and without
+a model the rule raises nothing and says so in the log.
+
+Trackers often lose a vehicle in the impact, the moment the boxes merge, and start a new
+track for it once it is at rest. That new track has never moved, so it would never be a
+candidate. The rule therefore remembers tracks lost in the last 3 s; a new track that
+starts within 1.5 box heights of where one was lost continues that track's history
+(preferring a track lost while moving). On the tuning videos this raised the crashed vehicles
+the classifier ever sees from 19 of the 34 crashes to 24.
+
+How the classifier is trained and its threshold chosen is in
+[Threshold tuning](#threshold-tuning).
 
 **Congestion.** Per congestion region: at least `capacity` vehicles and a mean speed
 below 0.3 heights per second, sustained for 15 s; it ends when the condition has been
@@ -168,26 +213,44 @@ false for 15 s. Both durations are the engine's debounce and end grace.
 
 ## Threshold tuning
 
-The event set is split by video into a tuning part and a held-out part before any rule
-was run on it. Thresholds were changed only by looking at the tuning part; the held-out
-part was scored with the final values only (twice, before and after fixing how alert
-times are measured, with the same counts). Tuning is a small grid search per rule over
-the parameters that matter most for that rule, picking the setting with the best F1 on
-the tuning videos and, between equals, the one closest to the starting values. The
-final values are in `configs/events.yaml` and listed in RESULTS.md.
+The event set is split by source video into a tuning part and a held-out part before any
+rule is run on it. Everything is selected on the tuning part only; the held-out part is
+scored once with the final values. The rule thresholds come from a small grid search per
+rule (`evaluation.tune`), picking the best F1 on the tuning videos and, between equals,
+the setting closest to the starting values.
 
-An event prediction counts as correct if its alert is raised between 3 s before the
-labelled start and 3 s after the labelled end. Rules have built-in durations (a stopped
+The accident classifier is trained by `evaluation.accident_model`:
+
+1. Every tuning video, plus 19 UA-DETRAC junction sequences used nowhere else as extra
+   negatives, is replayed through the real accident rule in recording mode, so the
+   training rows are exactly the candidates the running service would score. A row is
+   positive if its vehicle overlaps a labelled accident's box during the label's window,
+   and left out if it is only part of a labelled incident (stopped behind it).
+2. Grouped 5-fold cross-validation by source video: each fold's model is trained on the
+   other folds, then the real rule with that model is replayed on the fold's videos and
+   scored exactly like the evaluation, for each threshold from 0.2 to 0.95 and for one or
+   two scoring steps in a row.
+3. The kept setting has the highest recall over all folds among those under 15 false
+   alarms per hour (below the 20 per hour target, because the rate is measured on about
+   37 minutes of video). The final model is then fitted on all tuning rows.
+
+Selecting the threshold on event-level results rather than on per-row scores matters:
+rows are correlated (one stopped car gives a row every 0.5 s), and what an operator sees
+is alerts, not rows.
+
+**Scoring.** A label is detected if an alert of an accepted type is raised between 3 s
+before its start and 3 s after its end, about a vehicle overlapping the label's box. An
+alert about a vehicle inside the label's region (stopped because of the incident) is
+neither credited nor counted as a false alarm. An accident alert counts for a
+stopped-vehicle label; the reverse does not. Rules have built-in durations (a stopped
 vehicle needs 10 s before it can exist), so measuring only the distance between start
 times would penalise the definition rather than the detection; the median delay between
 the labelled start and the alert is reported separately. Each event records both when
-its condition began (`start_ts`) and when the alert went out (`raised_ts`); the
-difference is the rule's debounce.
+its condition began (`start_ts`) and when the alert went out (`raised_ts`).
 
-The labels have no position, so this match is by time only and can credit an alert
-about a different vehicle, especially on CADP clips, whose labels last until the end of
-the clip. Every matched alert was therefore also checked by eye on the frame where it
-was raised (`data/events/credit_checks.csv`), and RESULTS.md reports both counts.
+Before the labels had boxes, a match was by time only and could credit an alert about a
+different vehicle; I checked every match by eye then (`data/events/credit_checks.csv`).
+With boxes in the labels, the check is part of the scoring.
 
 ## Service
 
