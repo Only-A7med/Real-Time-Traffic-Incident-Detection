@@ -32,7 +32,7 @@ from incident_detection.data.detrac import (
     parse_sequence_xml,
 )
 from incident_detection.evaluation.hota import HotaCounts, box_iou_matrix, hota_counts
-from incident_detection.tracking.tracker import Tracker
+from incident_detection.tracking.tracker import TRACKER_NAMES, Tracker, needs_frames
 
 FRAME_SIZE = (960, 540)
 FPS = 25.0
@@ -181,10 +181,10 @@ def evaluate(
             gt, regions = ground_truth(xml_dir / f"{sequence}.xml")
             frames, detections = load_detections(cache_dir / f"{sequence}.npz")
             members = [(int(n), archive[sequence][int(n)]) for n in frames]
-            # BoT-SORT's camera-motion compensation needs the pixels; ByteTrack does not.
+            # Camera-motion compensation needs the pixels; the other trackers do not.
             images = (
                 iter_frames(zip_path, members)
-                if name == "botsort"
+                if needs_frames(name)
                 else ((int(n), None) for n in frames)
             )
             pred, seconds = run_tracker(name, frames, detections, images, regions)
@@ -242,7 +242,7 @@ def main() -> None:
     cache.add_argument("--device", default="0")
     cache.add_argument("--conf", type=float, default=0.1)
     evaluate_parser = sub.add_parser("evaluate")
-    evaluate_parser.add_argument("--trackers", nargs="+", default=["bytetrack", "botsort"])
+    evaluate_parser.add_argument("--trackers", nargs="+", default=list(TRACKER_NAMES))
     for p in (cache, evaluate_parser):
         p.add_argument("--zip", type=Path, default=root / "raw" / "UA-DETRAC.zip")
         p.add_argument(

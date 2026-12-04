@@ -11,7 +11,23 @@ from typing import Any, Literal
 
 import numpy as np
 
-TrackerName = Literal["bytetrack", "botsort"]
+TrackerName = Literal["bytetrack", "botsort", "botsort_fixed"]
+TRACKER_NAMES: tuple[str, ...] = ("bytetrack", "botsort", "botsort_fixed")
+
+# BoT-SORT estimates camera motion between frames (sparse optical flow on the whole
+# image) and warps its predictions accordingly. For a fixed camera that work only adds
+# noise and time, so "botsort_fixed" is BoT-SORT without it.
+VARIANTS: dict[str, tuple[str, dict[str, Any]]] = {
+    "bytetrack": ("bytetrack", {}),
+    "botsort": ("botsort", {}),
+    "botsort_fixed": ("botsort", {"gmc_method": "none"}),
+}
+
+
+def needs_frames(name: str) -> bool:
+    """Whether the tracker uses the image itself (camera motion compensation)."""
+    base, overrides = VARIANTS[name]
+    return base == "botsort" and overrides.get("gmc_method", "sparseOptFlow") not in ("none", None)
 
 
 @dataclass(frozen=True)
@@ -26,7 +42,9 @@ def tracker_settings(name: TrackerName, overrides: dict[str, Any] | None = None)
     from ultralytics.utils import YAML, IterableSimpleNamespace
     from ultralytics.utils.checks import check_yaml
 
-    values = YAML.load(check_yaml(f"{name}.yaml"))
+    base, variant = VARIANTS[name]
+    values = YAML.load(check_yaml(f"{base}.yaml"))
+    values.update(variant)
     values.update(overrides or {})
     return IterableSimpleNamespace(**values)
 
@@ -46,7 +64,7 @@ class Tracker:
         # a lost track survives the same time at other frame rates.
         settings.track_buffer = max(1, round(settings.track_buffer * frame_rate / 30.0))
         self.name = name
-        self._impl = BOTSORT(settings) if name == "botsort" else BYTETracker(settings)
+        self._impl = BOTSORT(settings) if VARIANTS[name][0] == "botsort" else BYTETracker(settings)
 
     def update(self, detections: np.ndarray, frame: np.ndarray | None = None) -> list[TrackedBox]:
         """Advance one frame. ``detections`` is (N, 6): x1, y1, x2, y2, score, class."""

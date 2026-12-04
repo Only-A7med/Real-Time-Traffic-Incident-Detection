@@ -20,6 +20,7 @@ from incident_detection.events.engine import build_rules, load_thresholds, merge
 from incident_detection.pipeline.reader import FrameReader
 from incident_detection.pipeline.runner import AlertLog, Pipeline
 from incident_detection.scene.geometry import Scene
+from incident_detection.tracking.tracker import TRACKER_NAMES
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -32,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weights", help="override the weights in the model configuration")
     parser.add_argument("--device", help="override the device in the model configuration")
     parser.add_argument("--thresholds", type=Path, default=REPO_ROOT / "configs" / "events.yaml")
-    parser.add_argument("--tracker", choices=["bytetrack", "botsort"], default="bytetrack")
+    parser.add_argument("--tracker", choices=TRACKER_NAMES, default="bytetrack")
     parser.add_argument("--output", type=Path, help="annotated output video (.mp4)")
     parser.add_argument("--alerts", type=Path, help="JSON lines file for event starts and ends")
     parser.add_argument("--summary", type=Path, help="JSON file with timing and counts")

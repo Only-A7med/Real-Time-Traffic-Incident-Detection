@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import os
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
@@ -57,15 +59,27 @@ def changes(rule: str, setting: dict[str, float]) -> int:
     return sum(1 for k, v in setting.items() if v != DEFAULTS[rule][k])
 
 
-def tune_rule(rule: str, entries, labels, cache_dir: Path) -> tuple[dict[str, float], list]:
+def score_setting(rule: str, setting: dict[str, float], entries, labels, cache_dir: Path) -> dict:
+    result, _ = evaluate(entries, labels, cache_dir, {rule: setting}, enabled=(rule,))
+    type_score = result["per_type"][rule]
+    return {"setting": setting, "f1": round(f1(type_score), 4), **type_score}
+
+
+def tune_rule(
+    rule: str, entries, labels, cache_dir: Path, workers: int = 1
+) -> tuple[dict[str, float], list]:
     grid = GRIDS[rule]
-    rows = []
-    for values in itertools.product(*grid.values()):
-        setting = dict(zip(grid, values, strict=True))
-        result, _ = evaluate(entries, labels, cache_dir, {rule: setting}, enabled=(rule,))
-        type_score = result["per_type"][rule]
-        rows.append({"setting": setting, "f1": round(f1(type_score), 4), **type_score})
-        print(rule, setting, f"F1 {rows[-1]['f1']:.3f}", flush=True)
+    settings = [dict(zip(grid, v, strict=True)) for v in itertools.product(*grid.values())]
+    if workers > 1:
+        with ProcessPoolExecutor(workers) as pool:
+            futures = [
+                pool.submit(score_setting, rule, s, entries, labels, cache_dir) for s in settings
+            ]
+            rows = [f.result() for f in futures]
+    else:
+        rows = [score_setting(rule, s, entries, labels, cache_dir) for s in settings]
+    for row in rows:
+        print(rule, row["setting"], f"F1 {row['f1']:.3f}", flush=True)
     best = max(rows, key=lambda r: (r["f1"], -changes(rule, r["setting"])))
     return best["setting"], rows
 
@@ -77,6 +91,7 @@ def main() -> None:
     parser.add_argument("--rules", nargs="+", default=list(GRIDS))
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "configs" / "events.yaml")
     parser.add_argument("--report", type=Path, default=root / "eval" / "events" / "tuning.json")
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     args = parser.parse_args()
 
     entries = [e for e in load_videos() if e.split == "tuning"]
@@ -84,7 +99,7 @@ def main() -> None:
     chosen: dict[str, dict[str, float]] = {}
     report = {}
     for rule in args.rules:
-        setting, rows = tune_rule(rule, entries, labels, args.cache_dir)
+        setting, rows = tune_rule(rule, entries, labels, args.cache_dir, args.workers)
         changed = {k: v for k, v in setting.items() if v != DEFAULTS[rule][k]}
         if changed:
             chosen[rule] = changed

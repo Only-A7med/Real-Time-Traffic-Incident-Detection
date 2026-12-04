@@ -18,7 +18,9 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
+import functools
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -161,7 +163,20 @@ def frame_size(path: Path) -> tuple[int, int]:
 # Running the rules
 
 
+@functools.cache
+def replayed(path: Path) -> tuple[tuple[float, list[TrackedBox]], ...]:
+    """The whole replay of one cached video, kept in memory: threshold tuning replays the
+    same videos dozens of times."""
+    return tuple(replay(path))
+
+
 def scene_for(entry: VideoEntry, cached: Path) -> tuple[Scene, dict[str, dict[str, float]]]:
+    scene, thresholds = _scene_for(entry, cached)
+    return copy.deepcopy(scene), thresholds
+
+
+@functools.cache
+def _scene_for(entry: VideoEntry, cached: Path) -> tuple[Scene, dict[str, dict[str, float]]]:
     """The video's scene; lane zones come from the first seconds of its own tracks when the
     scene file has none, as the calibration script would do for a new camera."""
     if entry.scene is None:
@@ -169,7 +184,7 @@ def scene_for(entry: VideoEntry, cached: Path) -> tuple[Scene, dict[str, dict[st
     config = load_scene(entry.scene)
     scene = Scene.from_config(config)
     if not scene.lanes:
-        learn_lanes(scene, ((t, b) for t, b in replay(cached) if t <= CALIBRATION_S))
+        learn_lanes(scene, ((t, b) for t, b in replayed(cached) if t <= CALIBRATION_S))
     return scene, config.thresholds
 
 
@@ -183,7 +198,7 @@ def run_rules(
     rules = build_rules(merge_thresholds(thresholds, scene_thresholds), enabled)
     engine = EventEngine(scene, rules)
     store = TrackStore()
-    for timestamp, boxes in replay(cached):
+    for timestamp, boxes in replayed(cached):
         engine.update(timestamp, store.update(timestamp, boxes))
     engine.close()
     return engine.finished
