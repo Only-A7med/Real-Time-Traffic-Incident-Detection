@@ -104,3 +104,27 @@ def test_labels_and_videos_files_load():
     names = {v.video for v in videos}
     assert all(label.video in names for label in labels)
     assert all(label.end_s >= label.start_s for label in labels)
+
+
+def test_system_report_tables(cached):
+    from incident_detection.evaluation.system_report import event_table, runtime_table
+
+    entries, labels, cache_dir = cached
+    result, _ = event_eval.evaluate(entries, labels, cache_dir, {})
+    table = event_table(result)
+    assert "| stopped vehicle | 1 | 1 | 0 | 0 | 1.00 | 1.00 |" in table
+    benchmark = {
+        "rows": {
+            "onnx@640": {
+                "backend": "onnx",
+                "image_size": 640,
+                "map50_95_vehicle": 0.6,
+                "map50_95": 0.4,
+                "latency_ms_mean": 30.0,
+                "latency_ms_p95": 35.0,
+                "e2e_fps": 21.0,
+                "meets_target": True,
+            }
+        }
+    }
+    assert "| onnx | 640 | 0.600 | 0.400 | 30.0 | 35.0 | 21.0 | yes |" in runtime_table(benchmark)
