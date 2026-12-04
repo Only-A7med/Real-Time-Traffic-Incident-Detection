@@ -142,7 +142,9 @@ Docker. Prometheus and Grafana themselves have not been run.
 ```bash
 python -m incident_detection.data.build                    # UA-DETRAC to YOLO format
 python -m incident_detection.data.densify --class-name truck --step 3
-python -m incident_detection.detection.train --model yolo26n.pt --name ft_yolo26n_frz_truck3     --data $TID_DATA_ROOT/datasets/detrac_yolo_dense/data_train_truck3.yaml     --epochs 30 --patience 30 --batch 12 --workers 4 --freeze 10 --optimizer SGD --lr0 0.002
+python -m incident_detection.detection.train --model yolo26n.pt --name ft_yolo26n_frz_truck3 \
+    --data $TID_DATA_ROOT/datasets/detrac_yolo_dense/data_train_truck3.yaml \
+    --epochs 30 --patience 30 --batch 12 --workers 4 --freeze 10 --optimizer SGD --lr0 0.002
 python -m incident_detection.evaluation.run_detection --weights <best.pt> --name <run>
 python -m incident_detection.evaluation.tracking cache && python -m incident_detection.evaluation.tracking evaluate
 python -m incident_detection.evaluation.events cache
@@ -179,6 +181,8 @@ dashboard/          static dashboard page (HTML, CSS, JavaScript)
 data/events/        event evaluation set: video list and labelled events
 docker/             Dockerfile, Prometheus and Grafana configuration
 docs/               data, design and results
+scripts/data/       resumable downloads of the raw datasets
+.github/workflows/  continuous integration (ruff and pytest)
 src/incident_detection/
     data/           UA-DETRAC conversion and statistics
     detection/      detector interface, training, export
@@ -198,7 +202,7 @@ tests/              unit and integration tests (synthetic data, no model needed)
 - **False alarms at junctions.** Queues at red lights look like stopped vehicles and,
   with overlapping boxes, like crashes; turning traffic looks like wrong-way driving.
   On the held-out videos this gives 70 to 175 false alarms per hour for three of the
-  four event types. A real camera would be set up with `stop_allowed` zones and a road
+  four event types. A real camera would be set up with stop-allowed zones (`stop_allowed_zones`) and a road
   polygon that leaves out the junction box; I did not do that for the held-out scenes,
   because it would have meant tuning on them.
 - **Accident detection does not work.** Hand-set triggers (sudden deceleration, box

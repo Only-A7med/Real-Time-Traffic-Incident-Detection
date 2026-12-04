@@ -450,7 +450,7 @@ False alarms (85):
 | event | count | cause |
 |---|---|---|
 | accident | 45 | 44 at UA-DETRAC junctions: buses occluding cars and boxes overlapping in perspective while traffic brakes for a red light; 1 at a CADP crash scene before the labelled pile-up |
-| stopped vehicle | 20 | 11 are cars that really are stopped in the queue behind a CADP crash (the label is the crash, not each car); 5 are reflections in flood water at night detected as vehicles, and the crashed car in the same clip, which has no stopped-vehicle label; 2 a car waiting at a turn lane; 2 a bus at a far bus stop and a van at a traffic island |
+| stopped vehicle | 20 | 11 are cars that really are stopped in the queue behind a CADP crash (the label is the crash, not each car); 5 in one night clip (cadp_Ac4k5qc-fr0): reflections in flood water detected as vehicles, and among them the crashed car, which has no stopped-vehicle label; 2 a car waiting at a turn lane; 2 a bus at a far bus stop and a van at a traffic island |
 | wrong way | 18 | 16 are small, distant vehicles turning at junctions through cells learned from one direction (12 on MVI_40892 alone); 2 on the far carriageway at the top edge of MVI_40742 |
 | congestion | 2 | long red-light queues at junctions that meet the definition but were not labelled as congestion |
 
@@ -458,7 +458,7 @@ Two patterns cover most of it. Junctions break the assumptions of all three moti
 (queues look like stops and crashes, turns look like wrong-way driving), and the
 UA-DETRAC cameras look at junctions. Distant vehicles are a few pixels tall, so their
 speed and heading are mostly noise. The scene file can exclude both (a tighter road
-polygon, `stop_allowed` zones at stop lines), which is how a real camera would be set up,
+polygon, stop-allowed zones (`stop_allowed_zones`) at stop lines), which is how a real camera would be set up,
 but I did not do it for the held-out scenes because that would have meant tuning on them.
 
 ## Runtime on the CPU
@@ -513,7 +513,7 @@ Plain PyTorch only just makes the target (21.6 FPS), so exporting the model matt
 **What the benchmark taught me.** My first end-to-end run reported higher numbers (36.7
 FPS for ONNX Runtime at 640) because it timed the first 30 s of the video, when no lanes
 are known yet and the wrong-way rule does nothing. Profiling the rules on that video
-afterwards showed wrong-way at 8.2 ms per frame and accident at 5.4 ms, most of it spent
+afterwards showed wrong-way at 8.1 ms per frame and accident at 5.4 ms, most of it spent
 recomputing the same track speeds and heights for every rule and testing every track
 against every learned lane cell. A per-track cache of those values (cleared when a new
 box arrives) and a bounding-box test before each polygon test brought all four rules
@@ -534,7 +534,7 @@ The service ran on this laptop without Docker (`python -m incident_detection.ser
 with the three cameras in `configs/app.yaml` fed from UA-DETRAC test videos played in a
 loop at their real frame rate, and one ONNX Runtime detector shared by the three camera
 threads. `/health`, `/metrics`, `/drift`, the dashboard and the API documentation all
-answered. In a first nine-minute run 24 of the 25 stored alerts got their 10 s clip; the
+answered. In a first run of about ten minutes 24 of the 25 stored alerts got their 10 s clip; the
 last one was raised less than 5 s before I stopped the service, so its clip was never
 finished.
 
@@ -542,7 +542,7 @@ That first run also showed a bug: the log had the ONNX model loading three times
 Ultralytics keeps per-call state in its predictor and is not safe to call from several
 threads at once, and the three camera threads were doing exactly that. Calls to the
 shared detector are now serialised by a lock (a test checks that two predictions never
-overlap). Measured after the fix, over 180 s after a one-minute warm-up
+overlap). Measured after the fix, over 180 s after about a minute of warm-up
 (`$TID_DATA_ROOT/eval/service/throughput.json`, from two scrapes of `/metrics`):
 
 | camera | frames processed | frames dropped | FPS | dropped |
@@ -576,14 +576,17 @@ for a dirty or misted lens). PSI above 0.25 flags the camera.
 | MVI_40701 | darkened | 0.105 | 1.75 | 0.24 |
 | MVI_40701 | blurred | 0.038 | 6.74 | 3.45 |
 
-Blur is caught clearly by the vehicle count and the box height. Darkening is caught on
-two of the three videos. But the unchanged videos are flagged too: over 20 s windows the
+Blur is caught clearly by the vehicle count and the box height. Darkening raises the
+box-height PSI on two of the three videos, but not above what one unchanged video shows
+(0.28 and 0.95 against 0.39 for unchanged MVI_40701), so no single threshold separates
+them. And the unchanged videos are flagged on the vehicle count: over 24 s windows the
 number of vehicles in view swings with the traffic lights, so detections per frame
 differs between any two short stretches of the same camera. Confidence on its own does
 not react to either degradation. What this shows is that the monitor reacts to the
 degradations it is meant for, and that with windows this short it cannot tell them from
-normal traffic. The deployed settings use a six-minute baseline and two-minute windows
-for that reason, and I could not measure their false-flag rate: the longest clip I have
+normal traffic. The deployed settings use a baseline of 9,000 frames and windows of
+3,000 frames for that reason (six and two minutes at 25 FPS; about 14 and 5 minutes at
+the 10.5 FPS each camera gets with three cameras on this laptop), and I could not measure their false-flag rate: the longest clip I have
 is under three minutes. A false flag costs little in this design, because the flag only
 decides which frames are offered for labelling (at most one every 2 s per camera), but
 it means the flag is not an alarm to show an operator.
@@ -593,7 +596,7 @@ it means the flag is not an alarm to show an operator.
 In order of what I expect to help most:
 
 1. **Set up the scenes properly.** Most false alarms come from junction boxes and from
-   vehicles a few pixels tall. Per-camera `stop_allowed` zones at stop lines and a road
+   vehicles a few pixels tall. Per-camera stop-allowed zones (`stop_allowed_zones`) at stop lines and a road
    polygon that leaves out the junction and the far distance are what a real deployment
    would have, and they need no new code; they need an evaluation set with its own
    held-out cameras to measure the effect honestly.

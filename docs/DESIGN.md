@@ -123,7 +123,7 @@ changed by tuning (a stopped vehicle's maximum speed 0.05, wrong way's cosine -0
 
 **Stopped vehicle.** Speed below 0.1 heights per second for 10 s, with total drift under
 half a box height. A vehicle in a queue is normal, so the rule is suppressed inside
-`stop_allowed` zones, inside a congestion region that is congested, and when at least two
+a stop-allowed zone (`stop_allowed_zones`), inside a congestion region that is congested, and when at least two
 other slow vehicles are in the same region (a queue at a red light that does not reach
 the congestion count). The suppression is what the red-light unit test checks.
 
@@ -207,13 +207,13 @@ detections), alerts by type, the model version and the drift scores.
 
 Live accuracy cannot be measured without labels. What can be measured is whether the
 detector's output still looks as it did: the distribution of confidences, of detections
-per frame and of box heights. The drift monitor compares a rolling window of about two
-minutes with a reference using the Population Stability Index over ten quantile bins;
+per frame and of box heights. The drift monitor compares a rolling window of 3,000 frames
+(two minutes at 25 FPS) with a reference using the Population Stability Index over ten quantile bins;
 above 0.25 on any feature the camera is flagged.
 
 The reference is not the same for every feature. Confidence is compared with the
 detector's output on the UA-DETRAC test split. Detections per frame and box height are
-compared with the camera's own first six minutes, because they depend on the view and
+compared with the camera's own first 9,000 frames (six minutes at 25 FPS), because they depend on the view and
 the road: my first version compared them with the pooled test split too, and on the
 running service all three test cameras were flagged within a minute, with PSI above 3
 for detections per frame, on the very videos the reference came from. A single camera
