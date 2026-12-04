@@ -326,7 +326,7 @@ def main() -> None:
     cache = sub.add_parser("cache")
     cache.add_argument("--weights", type=Path, default=root / "models" / "detector.pt")
     cache.add_argument("--device", default="0")
-    cache.add_argument("--tracker", default="bytetrack")
+    cache.add_argument("--tracker", default="botsort_fixed")
     cache.add_argument("--confidence", type=float, default=0.1)
     run = sub.add_parser("evaluate")
     run.add_argument("--split", choices=["tuning", "heldout", "all"], default="heldout")

@@ -72,7 +72,7 @@ class Pipeline:
         detector: Detector,
         scene: Scene,
         rules: list[EventRule],
-        tracker: TrackerName = "bytetrack",
+        tracker: TrackerName = "botsort_fixed",
         frame_rate: float = 25.0,
         class_names: list[str] | None = None,
         draw: bool = True,

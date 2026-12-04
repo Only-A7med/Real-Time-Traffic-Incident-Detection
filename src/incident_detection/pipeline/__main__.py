@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weights", help="override the weights in the model configuration")
     parser.add_argument("--device", help="override the device in the model configuration")
     parser.add_argument("--thresholds", type=Path, default=REPO_ROOT / "configs" / "events.yaml")
-    parser.add_argument("--tracker", choices=TRACKER_NAMES, default="bytetrack")
+    parser.add_argument("--tracker", choices=TRACKER_NAMES, default="botsort_fixed")
     parser.add_argument("--output", type=Path, help="annotated output video (.mp4)")
     parser.add_argument("--alerts", type=Path, help="JSON lines file for event starts and ends")
     parser.add_argument("--summary", type=Path, help="JSON file with timing and counts")

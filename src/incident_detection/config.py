@@ -122,7 +122,7 @@ class AppConfig(_Strict):
     scenes: list[str] = Field(default_factory=list)
     model_config_path: str = "configs/model.yaml"
     thresholds_path: str = "configs/events.yaml"
-    tracker: Literal["bytetrack", "botsort", "botsort_fixed"] = "bytetrack"
+    tracker: Literal["bytetrack", "botsort", "botsort_fixed"] = "botsort_fixed"
     clip_seconds_before: float = 5.0
     clip_seconds_after: float = 5.0
     # Scenes without lane zones learn lane directions from this many seconds of traffic.

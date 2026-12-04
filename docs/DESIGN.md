@@ -15,7 +15,7 @@ FrameReader (thread, drop-oldest queue) ----> ClipBuffer (last 10 s, JPEG)
 Detector (OpenVINO / ONNX Runtime / PyTorch)        |
       |                                             |
       v                                             |
-Tracker (ByteTrack)                                 |
+Tracker (BoT-SORT, no camera motion compensation)  |
       |                                             |
       v                                             |
 TrackStore (history and kinematics)                 |
@@ -49,17 +49,26 @@ COCO model are in RESULTS.md. The detector sits behind a small interface
 interchangeable; the exported variants use dynamic input shapes, so a 960x540 frame is
 letterboxed to 640x384 instead of being padded to a 640x640 square.
 
-The detection threshold in the pipeline is low (0.1). ByteTrack uses low-confidence
+The detection threshold in the pipeline is low (0.1). The tracker uses low-confidence
 detections in its second association step to keep tracks alive through partial
-occlusion; it applies its own high threshold before starting new tracks.
+occlusion, and applies its own higher threshold (0.25) before starting a new track.
 
 ## Tracking
 
-ByteTrack through Ultralytics' implementation, fed from the detection array so any
-detector backend can drive it. The track buffer (how long a lost track can be recovered)
-is set in seconds and scaled to the video's frame rate. ByteTrack against BoT-SORT is
-measured in RESULTS.md; I chose by IDF1 and speed, because the event rules depend on a
-vehicle keeping one identity for many seconds more than on any single box.
+BoT-SORT through Ultralytics' implementation, fed from the detection array so any
+detector backend can drive it, with its camera motion compensation switched off. The
+track buffer (how long a lost track can be recovered) is set in seconds and scaled to
+the video's frame rate.
+
+I compared ByteTrack, BoT-SORT and BoT-SORT without camera motion compensation on the 40
+UA-DETRAC test sequences (table in RESULTS.md) and chose by IDF1 and speed, because the
+event rules depend on a vehicle keeping one identity for many seconds more than on any
+single box. Full BoT-SORT estimates the camera's motion between frames with sparse
+optical flow on the whole image, which costs about 5 ms per frame. For a fixed camera
+there is no motion to compensate; without it BoT-SORT runs as fast as ByteTrack and kept
+identities slightly better than either (BoT-SORT's Kalman filter tracks box width and
+height directly rather than aspect ratio, which suits vehicles that grow as they
+approach). Re-identification by appearance is off: it needs a second network per box.
 
 ## Track store and kinematics
 

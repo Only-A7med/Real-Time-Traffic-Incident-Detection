@@ -52,7 +52,7 @@ def tracker_settings(name: TrackerName, overrides: dict[str, Any] | None = None)
 class Tracker:
     def __init__(
         self,
-        name: TrackerName = "bytetrack",
+        name: TrackerName = "botsort_fixed",
         frame_rate: float = 25.0,
         overrides: dict[str, Any] | None = None,
     ) -> None:

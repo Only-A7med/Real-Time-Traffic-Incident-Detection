@@ -34,7 +34,7 @@ class CameraWorker:
         rules: list[EventRule],
         store: AlertStore,
         clips_dir: Path,
-        tracker: str = "bytetrack",
+        tracker: str = "botsort_fixed",
         class_names: list[str] | None = None,
         realtime: bool = True,
         loop: bool = True,

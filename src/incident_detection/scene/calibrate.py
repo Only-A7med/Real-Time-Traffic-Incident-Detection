@@ -102,7 +102,7 @@ def track_video(source: str, model_config: Path, seconds: float, device: str | N
         config = config.model_copy(update={"device": device})
     detector = create_detector(config)
     reader = FrameReader(source, drop_oldest=False, max_seconds=seconds)
-    tracker = Tracker("bytetrack", frame_rate=reader.fps)
+    tracker = Tracker("botsort_fixed", frame_rate=reader.fps)
     reader.start()
     try:
         for frame in reader:

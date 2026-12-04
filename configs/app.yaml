@@ -5,7 +5,7 @@ scenes:
   - configs/scenes/detrac/mvi_40904.yaml
   - configs/scenes/detrac/mvi_40742.yaml
 model_config_path: configs/model.yaml
-tracker: bytetrack
+tracker: botsort_fixed
 clip_seconds_before: 5.0
 clip_seconds_after: 5.0
 database: ${TID_DATA_ROOT}/service/alerts.sqlite
