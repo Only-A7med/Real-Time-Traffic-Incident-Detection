@@ -110,6 +110,11 @@ def render_segment(segment: Segment, detector, thresholds: dict, root: Path, out
         for frame in reader:
             status = f"{segment.name}  t={frame.timestamp:5.1f}s"
             result = pipeline.process(frame, status)
+            for update in result.updates:
+                if update.phase in ("started", "upgraded") and frame.timestamp >= segment.start:
+                    event = update.event
+                    print(f"  {frame.timestamp:5.1f}s {update.phase} {event.event_type} "
+                          f"tracks {event.track_ids}", flush=True)  # fmt: skip
             if frame.timestamp >= segment.start and result.annotated is not None:
                 image = caption(fit(result.annotated), segment.caption)
                 frames.append(

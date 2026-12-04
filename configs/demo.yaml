@@ -2,9 +2,10 @@
 # processed from the start of its source, so lane directions are learned from the first
 # 30 s exactly as in the service, but only the part from `start` is kept. Sources are
 # relative to the data root. The segments were picked after the held-out evaluation to
-# show each event type once, and the alert each one shows was checked to be on the right
-# vehicle. They are examples, not a measure of accuracy (see docs/RESULTS.md for the
-# false alarms and misses); both CADP clips are from the tuning split.
+# show each event type, and every alert in them was checked by eye; the captions say what
+# each alert is about. They are examples, not a measure of accuracy (see docs/RESULTS.md
+# for the false alarms and misses). The rollover is a held-out clip that the final rules
+# detected in the held-out evaluation; the other CADP clips are from the tuning split.
 segments:
   - name: wrong_way
     source: events/clips/MVI_40761_rev.mp4
@@ -18,16 +19,21 @@ segments:
     start: 38
     seconds: 14
     caption: "Congestion: more vehicles than the region's capacity, slow for 15 s before the alert"
+  - name: accident_heldout
+    source: events/clips/cadp_dmwcqNAuZcM.mp4
+    start: 0
+    seconds: 12
+    caption: "Accident (held-out clip): a car overturns at a junction"
   - name: accident_collision
     source: events/clips/cadp_7pftzwaA0iM.mp4
     start: 2
     seconds: 12
-    caption: "Accident: two vehicles collide and stop (CADP clip)"
-  - name: stopped_after_crash
+    caption: "Accident: a car hits a lorry and both stop (CADP clip)"
+  - name: stopped_behind_crash
     source: events/clips/cadp_zVzXEht1aME.mp4
     start: 6
     seconds: 14
-    caption: "Stopped vehicle: a car at rest after a crash (CADP clip; the crash itself is missed)"
+    caption: "Behind a crash (CADP clip): the alert is on a pickup stopped by the crash; the two crashed cars get none"
 gif:
   segment: wrong_way
   start: 7
