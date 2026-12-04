@@ -165,11 +165,13 @@ the parameters that matter most for that rule, picking the setting with the best
 the tuning videos and, between equals, the one closest to the starting values. The
 final values are in `configs/events.yaml` and listed in RESULTS.md.
 
-An event prediction counts as correct if it starts between 3 s before the labelled start
-and 3 s after the labelled end. Rules have built-in durations (a stopped vehicle needs
-10 s before it can exist), so measuring only the distance between start times would
-penalise the definition rather than the detection; the median delay between labelled and
-predicted start is reported separately.
+An event prediction counts as correct if its alert is raised between 3 s before the
+labelled start and 3 s after the labelled end. Rules have built-in durations (a stopped
+vehicle needs 10 s before it can exist), so measuring only the distance between start
+times would penalise the definition rather than the detection; the median delay between
+the labelled start and the alert is reported separately. Each event records both when
+its condition began (`start_ts`) and when the alert went out (`raised_ts`); the
+difference is the rule's debounce.
 
 ## Service
 
@@ -192,11 +194,21 @@ what the detector sees (detections per frame, mean confidence, share of low-conf
 detections), alerts by type, the model version and the drift scores.
 
 Live accuracy cannot be measured without labels. What can be measured is whether the
-detector's output still looks like it did on the test split: the distribution of
-confidences, of detections per frame and of box heights. The drift monitor compares a
-rolling window (1,500 frames, about a minute) with reference distributions from the test
-split using the Population Stability Index over ten quantile bins. Above 0.25 on any
-feature the camera is flagged.
+detector's output still looks as it did: the distribution of confidences, of detections
+per frame and of box heights. The drift monitor compares a rolling window of about two
+minutes with a reference using the Population Stability Index over ten quantile bins;
+above 0.25 on any feature the camera is flagged.
+
+The reference is not the same for every feature. Confidence is compared with the
+detector's output on the UA-DETRAC test split. Detections per frame and box height are
+compared with the camera's own first six minutes, because they depend on the view and
+the road: my first version compared them with the pooled test split too, and on the
+running service all three test cameras were flagged within a minute, with PSI above 3
+for detections per frame, on the very videos the reference came from. A single camera
+simply covers a few of the pooled bins. The window and baseline lengths are set from the
+traffic-light cycle (one to two minutes), not fitted to data: the clips available here
+are under three minutes long, too short to measure how often an unchanged camera is
+flagged. RESULTS.md has the measurements I could make.
 
 This is a proxy with known limits. Night falling, rain, a moved or zoomed camera and a
 dirty lens all shift these distributions, and those are the situations in which the

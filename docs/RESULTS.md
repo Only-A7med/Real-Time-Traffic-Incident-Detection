@@ -1,9 +1,12 @@
 # Results
 
-Measured results of the vehicle detector. Every number here comes from a saved metrics
-file (`$TID_DATA_ROOT/eval/<run>/metrics_test.json`), a training run's `results.csv`
-or a latency file, through `python -m incident_detection.evaluation.report`. All runs
-are also logged to MLflow.
+Measured results of the vehicle detector, the trackers, the event rules and the CPU
+runtime. Every number here comes from a saved result file: detector metrics
+(`$TID_DATA_ROOT/eval/<run>/metrics_test.json`, through
+`python -m incident_detection.evaluation.report`), training runs' `results.csv`, and the
+tracking, event and runtime files under `$TID_DATA_ROOT/eval/`, through
+`python -m incident_detection.evaluation.system_report`. All runs are also logged to
+MLflow.
 
 ## Setup
 
@@ -281,3 +284,270 @@ Scored by my evaluator, the `val` predictions give 0.448, matching `val`'s own 0
 so the gap is fully accounted for. I report single-label numbers as the main ones,
 because the live pipeline gives each vehicle one class; the multi-label figure is shown
 next to them.
+
+## Tracking
+
+Three trackers on the 40 UA-DETRAC test sequences (56,167 frames). The detector (the
+default nano model, confidence 0.1) ran once and its output was cached, so every tracker
+saw the same detections and the comparison measures association only. Boxes mostly
+inside the benchmark's ignore regions are removed from both sides; all vehicle classes
+count as one. MOTA and IDF1 match at IoU 0.5; HOTA averages over IoU 0.05 to 0.95.
+"Tracker ms per frame" is the tracker alone on the CPU.
+
+| tracker | MOTA | IDF1 | HOTA | DetA | AssA | ID switches | tracker ms per frame |
+|---|---|---|---|---|---|---|---|
+| ByteTrack | 0.695 | 0.781 | 0.669 | 0.627 | 0.718 | 1,620 | 1.35 |
+| BoT-SORT | 0.718 | 0.790 | 0.690 | 0.648 | 0.741 | 1,190 | 6.12 |
+| BoT-SORT, no camera motion compensation | 0.718 | **0.794** | **0.693** | 0.648 | **0.746** | 1,217 | **1.34** |
+
+I use BoT-SORT without camera motion compensation. It has the best IDF1 and HOTA and is
+as fast as ByteTrack: the compensation step (sparse optical flow over the whole frame)
+costs about 5 ms per frame and has nothing to correct on a fixed camera. Full BoT-SORT
+has 27 fewer identity switches over 56,000 frames, a difference too small to pay 5 ms
+per frame for. Both BoT-SORT variants beat ByteTrack on every measure; the gain is in
+association (AssA) and in detection (DetA), which I attribute to BoT-SORT's Kalman
+state of box width and height, which follows vehicles that grow as they approach.
+
+## Events
+
+### Evaluation set
+
+31 videos with 27 labelled events (the full list and how each was labelled are in
+[DATA.md](DATA.md#event-evaluation-set) and `data/events/`):
+
+| event | labelled | source |
+|---|---|---|
+| accident | 10 | CADP crash clips; impact time labelled by eye from contact sheets |
+| stopped vehicle | 7 | 4 crashed vehicles at rest in CADP clips, labelled by eye; 3 on UA-DETRAC from the annotated tracks, checked by eye |
+| wrong way | 6 | synthetic: UA-DETRAC videos that play backwards from a set time |
+| congestion | 4 | UA-DETRAC, from the annotated tracks and the rule's definition |
+
+So 14 of the 27 labels were made by eye on CADP footage, and the 6 wrong-way events are
+synthetic. Before any rule was run, the videos were split into a tuning part (13 videos,
+10.4 minutes) and a held-out part (18 videos, 15.4 minutes). A prediction counts as
+correct if its alert is raised between 3 s before the labelled start and 3 s after the
+labelled end; further predictions for the same label count as duplicates, not false
+alarms. The delay is from the labelled start to the alert, so it includes each rule's
+built-in waiting time (10 s for a stopped vehicle, 15 s for congestion).
+
+My first version of this evaluation placed each prediction at the moment its condition
+began rather than when the alert was raised, which hid the debounce: congestion looked
+15 s faster than it is. I found this when the demo video showed no congestion alert where
+the evaluation said there was one. With the fix, the detected and missed counts did not
+change on either split; only the delays did. The thresholds were tuned with the first
+version and were not tuned again.
+
+### Thresholds
+
+Each rule was tuned by a grid search on the tuning videos only (best F1; between equals,
+the setting closest to the starting values). Values that changed from the starting ones,
+all in `configs/events.yaml`:
+
+| rule | parameter | starting value | tuned value |
+|---|---|---|---|
+| stopped vehicle | maximum speed (heights per second) | 0.1 | 0.05 |
+| wrong way | maximum cosine to the lane direction | -0.5 | -0.7 |
+| wrong way | minimum duration (s) | 2.0 | 3.0 |
+| accident | collision IoU | 0.1 | 0.05 |
+| accident | minimum box height (fraction of frame height) | 0 | 0.08 |
+| accident | moving window before braking (s) | 0.5 | 1.0 |
+| accident | queue radius (box heights) | 5 | 12 |
+| congestion | (unchanged: mean speed 0.3, 15 s) | | |
+
+The accident rule changed during tuning, not only its thresholds. The first version
+raised 211 false alarms on the 10 minutes of tuning video, almost all at junctions:
+vehicles braking hard into a red-light queue and standing still pass every test of that
+version, and queued cars overlap in perspective. I added the queue check, the minimum
+box height and the longer moving window (see [DESIGN.md](DESIGN.md#event-rules)), and
+tuned the new parameters on the tuning videos in three grid passes. Accident F1 on the
+tuning videos went from 0.04 to 0.40.
+
+### Results
+
+Tuning videos (13 videos, 0.173 h), the data the thresholds were chosen on:
+
+| event | labelled | detected | missed | false alarms | precision | recall | false alarms per hour | median delay (s) |
+|---|---|---|---|---|---|---|---|---|
+| stopped vehicle | 3 | 2 | 1 | 1 | 0.67 | 0.67 | 5.8 | 10.8 |
+| accident | 4 | 3 | 1 | 8 | 0.27 | 0.75 | 46.2 | 3.4 |
+| wrong way | 2 | 2 | 0 | 1 | 0.67 | 1.00 | 5.8 | 5.5 |
+| congestion | 2 | 2 | 0 | 1 | 0.67 | 1.00 | 5.8 | 28.4 |
+
+**Held-out videos** (18 videos, 0.257 h), scored once with the final thresholds:
+
+| event | labelled | detected | missed | false alarms | precision | recall | false alarms per hour | median delay (s) |
+|---|---|---|---|---|---|---|---|---|
+| stopped vehicle | 4 | 2 | 2 | 20 | 0.09 | 0.50 | 77.8 | 5.9 |
+| accident | 6 | 1 | 5 | 45 | 0.02 | 0.17 | 175.0 | 39.8 |
+| wrong way | 4 | 3 | 1 | 18 | 0.14 | 0.75 | 70.0 | 3.1 |
+| congestion | 2 | 1 | 1 | 2 | 0.33 | 0.50 | 7.8 | 41.9 |
+
+For comparison only (not used to choose anything), the held-out videos with every
+threshold at its starting value (for the accident rule: queue check within 5 box heights,
+no size filter, 0.5 s moving window):
+
+| event | detected | false alarms |
+|---|---|---|
+| stopped vehicle | 2 of 4 | 21 |
+| accident | 4 of 6 | 131 |
+| wrong way | 3 of 4 | 10 |
+| congestion | 1 of 2 | 2 |
+
+The tuned rules do not hold up on the held-out videos. With 2 to 6 labels per type the
+recall figures are coarse (one event moves recall by 17 to 50 points), but the false
+alarm rates are not a small-sample effect: 70 to 175 per hour for three of the four
+types is far from usable. Tuning cut accident false alarms from 131 to 45 on the
+held-out videos, but also lost three of the four accidents the starting values found.
+The thresholds were fitted to 13 videos and do not transfer; the honest summary is that
+wrong-way and congestion detection work where the scene is simple, and accident
+detection by hand-set rules does not work on this data.
+
+### False alarms and misses
+
+Every held-out error was looked at on a frame from the video, and each cause below was
+checked by switching the suspected condition off, without changing the thresholds.
+
+Misses (9):
+
+| video | event | cause |
+|---|---|---|
+| cadp_YtKuNIcpvlY | accident | the traffic behind the crash stops too, so the queue check reads the stop as a queue |
+| cadp_5dwPSzpV9pw | accident | pile-up: all the vehicles involved stop together (queue check) and are small in the 360 px frame (size filter) |
+| cadp_MxiC2UdOzE8 | accident | removed by the queue check and the size filter together; the starting values find it |
+| cadp_T2PeqBcJn3E | accident | night glare and a vehicle flipping out of the frame break the tracks; missed with any thresholds |
+| cadp_QIeJH4MckAA | accident | a car hits a motorcycle, and motorcycles are not a detector class |
+| MVI_39361_rev | wrong way | lane learning kept one cell: in the first 30 s the junction queue hardly moved, so few cells had consistent headings |
+| MVI_40904 | stopped vehicle | a parked tow truck next to parked and queued cars is suppressed as a queue (with the suppression off it is found, at the cost of 24 false alarms) |
+| MVI_40905 | stopped vehicle | the same tow truck, the same cause |
+| MVI_40904 | congestion | the mean speed in the region stayed at 0.35 to 0.48 heights per second, above the 0.3 threshold, for most of the labelled period |
+
+False alarms (85):
+
+| event | count | cause |
+|---|---|---|
+| accident | 45 | 44 at UA-DETRAC junctions: buses occluding cars and boxes overlapping in perspective while traffic brakes for a red light; 1 at a CADP crash scene before the labelled pile-up |
+| stopped vehicle | 20 | 11 are cars that really are stopped in the queue behind a CADP crash (the label is the crash, not each car); 5 are reflections in flood water at night detected as vehicles; 2 a car waiting at a turn lane; 2 a bus at a far bus stop and a van at a traffic island |
+| wrong way | 18 | 16 are small, distant vehicles turning at junctions through cells learned from one direction (12 on MVI_40892 alone); 2 on the far carriageway at the top edge of MVI_40742 |
+| congestion | 2 | long red-light queues at junctions that meet the definition but were not labelled as congestion |
+
+Two patterns cover most of it. Junctions break the assumptions of all three motion rules
+(queues look like stops and crashes, turns look like wrong-way driving), and the
+UA-DETRAC cameras look at junctions. Distant vehicles are a few pixels tall, so their
+speed and heading are mostly noise. The scene file can exclude both (a tighter road
+polygon, `stop_allowed` zones at stop lines), which is how a real camera would be set up,
+but I did not do it for the held-out scenes because that would have meant tuning on them.
+
+## Runtime on the CPU
+
+The default nano detector exported to ONNX and OpenVINO (FP32 and INT8) and run at 640
+and 480 px, on an Intel Core Ultra 7 155H laptop CPU with the machine otherwise idle
+(`python -m incident_detection.evaluation.runtime --sizes 640 480 --gpu-reference`,
+saved in `$TID_DATA_ROOT/eval/runtime/benchmark.json`). The exports use dynamic input
+shapes, so a 960x540 frame is letterboxed to 640x384 (or 480x288), not padded to a
+square. INT8 was calibrated on 300 random training frames.
+
+- **Accuracy:** test split (5,625 images), my evaluator, single-label, all vehicle
+  classes as one ("vehicle") and the four classes.
+- **Detector latency:** one frame at batch 1 including pre- and post-processing, mean
+  and 95th percentile over 200 calls on 50 test frames after 20 warm-up calls.
+- **End to end:** the whole pipeline on `MVI_40701` at 960x540: threaded frame
+  reading, detection, tracking, the four event rules with tuned thresholds, and drawing
+  the annotated frame. As in the service, the first 30 s are used to learn the lane
+  directions (wrong-way detection is off until then); those frames are processed but
+  not timed, and the next 375 frames (15 s) are. This is the number to compare with the
+  20 FPS target; the detector latency alone overstates what the system can do.
+
+| backend | image size | test mAP50-95 (vehicle) | test mAP50-95 (4 classes) | detector mean (ms) | p95 (ms) | end-to-end FPS at 960x540 | real time (>= 20 FPS) |
+|---|---|---|---|---|---|---|---|
+| PyTorch | 640 | 0.624 | 0.449 | 27.8 | 32.8 | 21.6 | yes |
+| PyTorch | 480 | 0.581 | 0.437 | 20.2 | 23.9 | 26.7 | yes |
+| **ONNX Runtime** | **640** | **0.624** | **0.449** | **14.4** | **16.2** | **33.6** | **yes** |
+| ONNX Runtime | 480 | 0.581 | 0.437 | 9.0 | 10.7 | 45.4 | yes |
+| OpenVINO FP32 | 640 | 0.624 | 0.449 | 17.8 | 19.2 | 27.6 | yes |
+| OpenVINO FP32 | 480 | 0.581 | 0.437 | 12.2 | 13.3 | 33.3 | yes |
+| OpenVINO INT8 | 640 | 0.620 | 0.444 | 11.8 | 13.4 | 37.5 | yes |
+| OpenVINO INT8 | 480 | 0.578 | 0.433 | 7.9 | 9.6 | 46.2 | yes |
+| PyTorch, GPU (reference) | 640 | (same as PyTorch) | | 12.6 | 14.5 | 32.1 | yes |
+
+Time per frame by stage in the end-to-end run (ms):
+
+| backend | detect | track | rules | draw |
+|---|---|---|---|---|
+| PyTorch 640 | 31.0 | 3.6 | 10.0 | 1.5 |
+| ONNX Runtime 640 | 15.3 | 3.4 | 9.6 | 1.4 |
+| OpenVINO INT8 640 | 15.6 | 2.7 | 7.2 | 1.1 |
+| OpenVINO INT8 480 | 12.0 | 2.4 | 6.2 | 1.0 |
+
+**Choice: ONNX Runtime at 640.** The rule I set was the best accuracy that still runs at
+20 FPS or more end to end. Every CPU variant meets the target on this machine; PyTorch,
+ONNX Runtime and OpenVINO FP32 at 640 have the same accuracy (the export is exact), and
+ONNX Runtime is the fastest of them. INT8 costs 0.004 mAP50-95 and gains 4 FPS; on a
+slower CPU it is the one to switch to (one line in `configs/model.yaml`). Dropping to
+480 px costs 0.04 mAP50-95, more than any backend change, and is not needed here.
+Plain PyTorch only just makes the target (21.6 FPS), so exporting the model matters.
+
+**What the benchmark taught me.** My first end-to-end run reported higher numbers (36.7
+FPS for ONNX Runtime at 640) because it timed the first 30 s of the video, when no lanes
+are known yet and the wrong-way rule does nothing. Profiling the rules on that video
+afterwards showed wrong-way at 8.2 ms per frame and accident at 5.4 ms, most of it spent
+recomputing the same track speeds and heights for every rule and testing every track
+against every learned lane cell. A per-track cache of those values (cleared when a new
+box arrives) and a bounding-box test before each polygon test brought all four rules
+from 16.0 to 6.7 ms per frame on a replay of the same tracks, with identical event
+results on both evaluation splits. The table above is the corrected run, with lanes
+learned and the faster rules. After detection, the rules are still the largest cost;
+they grow with the number of vehicles (the accident rule compares pairs), so a crowded
+junction will be slower than this road.
+
+OpenVINO FP32 was slower than ONNX Runtime on this CPU, alone and in the pipeline,
+which I did not expect. The GPU row is only a reference: on this laptop the CPU with
+ONNX Runtime matches it end to end, because detection is no longer the bottleneck.
+
+## The service
+
+The service ran for about nine minutes on this laptop without Docker
+(`python -m incident_detection.service`), with the three cameras in `configs/app.yaml`
+fed from UA-DETRAC test videos played in a loop at their real frame rate, one ONNX
+Runtime detector shared by the three camera threads. `/health`, `/metrics`, `/drift`,
+the dashboard and the API documentation all answered. 24 of the 25 stored alerts have
+their 10 s clip; the last one was raised less than 5 s before I stopped the service, so
+its clip was never finished.
+
+Three cameras share one CPU: each was processed at about 11.9 FPS, and the reader
+dropped the frames the worker could not keep up with (8,265 of about 13,570 per
+camera). One camera runs at full rate (33.6 FPS in the benchmark), so on this machine
+real time means one camera per process; the rules work in seconds, not frames, but I
+have not measured event accuracy at half the frame rate.
+
+## Drift monitor
+
+Measured on three UA-DETRAC test videos with the deployed detector
+(`$TID_DATA_ROOT/eval/drift/validation.json`). The camera baseline is the first 500
+frames (20 s); the window is the next 600 frames (24 s), unchanged, darkened (brightness
+times 0.3 plus sensor noise, a stand-in for dusk) or blurred (a Gaussian blur, a stand-in
+for a dirty or misted lens). PSI above 0.25 flags the camera.
+
+| video | frames | PSI confidence (vs test split) | PSI detections per frame (vs own baseline) | PSI box height (vs own baseline) |
+|---|---|---|---|---|
+| MVI_40742 | unchanged | 0.235 | 2.27 | 0.09 |
+| MVI_40742 | darkened | 0.129 | 8.25 | 0.28 |
+| MVI_40742 | blurred | 0.245 | 8.65 | 1.78 |
+| MVI_40904 | unchanged | 0.094 | 1.17 | 0.08 |
+| MVI_40904 | darkened | 0.130 | 5.59 | 0.95 |
+| MVI_40904 | blurred | 0.049 | 8.75 | 5.36 |
+| MVI_40701 | unchanged | 0.025 | 2.84 | 0.39 |
+| MVI_40701 | darkened | 0.105 | 1.75 | 0.24 |
+| MVI_40701 | blurred | 0.038 | 6.74 | 3.45 |
+
+Blur is caught clearly by the vehicle count and the box height. Darkening is caught on
+two of the three videos. But the unchanged videos are flagged too: over 20 s windows the
+number of vehicles in view swings with the traffic lights, so detections per frame
+differs between any two short stretches of the same camera. Confidence on its own does
+not react to either degradation. What this shows is that the monitor reacts to the
+degradations it is meant for, and that with windows this short it cannot tell them from
+normal traffic. The deployed settings use a six-minute baseline and two-minute windows
+for that reason, and I could not measure their false-flag rate: the longest clip I have
+is under three minutes. A false flag costs little in this design, because the flag only
+decides which frames are offered for labelling (at most one every 2 s per camera), but
+it means the flag is not an alarm to show an operator.
+
