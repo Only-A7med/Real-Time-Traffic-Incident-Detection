@@ -260,9 +260,13 @@ def write_threshold(path: Path, threshold: float, confirm: int = 1) -> None:
     content = {}
     if path.is_file():
         content = load_thresholds(path)
-    content["accident"] = {"threshold": threshold}
+    # Other accident settings in the file are kept; only the two selected here change.
+    accident = dict(content.get("accident", {}))
+    accident["threshold"] = threshold
+    accident.pop("confirm_steps", None)
     if confirm != 1:
-        content["accident"]["confirm_steps"] = confirm
+        accident["confirm_steps"] = confirm
+    content["accident"] = accident
     header = (
         "# Event thresholds selected on the tuning videos only: the accident threshold by\n"
         "# python -m incident_detection.evaluation.accident_model train, the others by\n"

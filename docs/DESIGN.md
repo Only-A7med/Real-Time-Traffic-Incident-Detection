@@ -141,11 +141,13 @@ values, selected on the tuning videos only, are in `configs/events.yaml` and RES
 half a box height. Most stopped vehicles are waiting, so what matters is where a vehicle
 is in its queue:
 
-- a vehicle with another stopped vehicle ahead of it (along the direction it was driving
-  before it stopped) never raises on its own;
-- the front vehicle of a queue (two or more slow vehicles within 6 box heights) raises
-  only if it stopped at least 1 s before the vehicles behind it, so the queue built up
-  behind it; the queue is attached to its alert;
+- in a queue (two or more other slow vehicles within 6 box heights), a vehicle with
+  another stopped vehicle ahead of it (along the direction it was driving before it
+  stopped) never raises on its own; with only one slow neighbour the vehicle is judged
+  as if alone;
+- the front vehicle of a queue raises only if it stopped at least 1 s before the
+  vehicles behind it, so the queue built up behind it; the queue is attached to its
+  alert;
 - the front vehicle, or a vehicle stopped alone, is ignored if its own cell or the next
   one ahead is a learned normal-stopping zone or a junction, or a configured
   `stop_allowed_zone`, or if it is in a congested region (a jam is reported as congestion).
@@ -327,6 +329,15 @@ be for a real round (`$TID_DATA_ROOT/eval/retraining/smoke.json`).
 
 - Learn lane directions continuously rather than once, so a camera that is moved recovers
   without a restart.
-- Replace the hand-set accident triggers with a small classifier on track features,
-  trained on more crash footage than the few clips available here.
+- Train the accident classifier on more crash footage from fixed cameras; 34 crashes
+  are the limit of what it can learn from now.
+- Tidy three known rough edges of the accident rule, each left as it was evaluated: a
+  lost track that reappears can stay on the list of lost tracks and later be joined to
+  an unrelated new track; each accident key carries its time, so the engine's cooldown
+  never applies to accidents (incident grouping hides most of the repeats); and when a
+  stopped-vehicle incident is upgraded to an accident it keeps its earlier alert time,
+  which can make the reported accident delay shorter than it was.
+- Feed the configured accident settings into the classifier's cross-validation and
+  feature recording instead of the defaults (the same today, since only the threshold
+  is configured).
 - Run the detector on several cameras in one batch to use the CPU better.

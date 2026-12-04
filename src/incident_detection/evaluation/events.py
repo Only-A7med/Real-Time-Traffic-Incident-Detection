@@ -3,12 +3,14 @@
 Detection and tracking run once per video and their output is cached; the rules are then
 replayed over the cached tracks, so evaluating or tuning thresholds takes seconds.
 
-A predicted event matches a labelled one of the same type in the same video when it
-starts no earlier than ``tolerance`` seconds before the labelled start and no later than
-``tolerance`` seconds after the labelled end. Recall counts labelled events with at least
-one match; a prediction matching no label is a false alarm. Several predictions on one
-labelled event (for example one per vehicle in a jam) count once and are reported as
-duplicates.
+Labels follow one definition: an incident is the vehicle or vehicles that cause it plus
+the vehicles stopped because of it. A label has a time window, a ``box`` around the
+causing vehicles and a ``region`` that also covers the stopped ones. Alerts are grouped
+into incidents as the engine does; a label is detected when an incident has an event of
+an accepted type raised within [start - 3 s, end + 3 s] about a vehicle overlapping the
+grown box. An unmatched stopped-vehicle or accident incident inside a label's region
+during its window is absorbed (neither detection nor false alarm); any other unmatched
+incident is a false alarm. Further incidents on a detected label are duplicates.
 
 Examples:
     python -m incident_detection.evaluation.events cache
@@ -318,8 +320,11 @@ def _member_matches(label: Label, member: Event) -> bool:
 
 
 def _absorbed(members: list[Event], labels: list[Label]) -> bool:
-    """True if the incident is about a vehicle inside a labelled incident's area while it
-    lasts: the vehicles stopped because of a crash belong to that crash."""
+    """True if a stopped-vehicle or accident incident is about a vehicle inside a labelled
+    incident's area while it lasts: the vehicles stopped because of a crash belong to that
+    crash. A wrong-way or congestion alert there is still a false alarm."""
+    if members[0].event_type not in INCIDENT_TYPES:
+        return False
     for label in labels:
         area = label.region or label.box
         if area is None or label.event_type not in INCIDENT_TYPES:

@@ -123,9 +123,13 @@ incident in view. Without them, a false alarm rate would only measure crash scen
 
 The labels before this revision (27 events) were re-scored with the same definition: the
 accident and stopped-vehicle labels that described one crash twice became one accident
-label, and every label got its box and region. 62 new labels come from a second pass
-over CADP, including 2 crashes I found in tuning clips that had been labelled as having
-none.
+label, and every label got its box and region. 62 new labels come from the CADP clips
+added in this revision.
+
+UA-DETRAC sequences with neighbouring numbers come from the same camera site, and the
+split is by sequence, so some held-out UA-DETRAC cameras also appear in the tuning part
+and among the classifier's negatives below (see RESULTS.md); the CADP part is split by
+source video and has no such overlap.
 
 ### Negatives for the accident classifier
 

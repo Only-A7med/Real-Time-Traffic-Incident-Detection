@@ -3,6 +3,7 @@ from incident_detection.evaluation.accident_model import (
     choose_threshold,
     group_of,
     row_label,
+    write_threshold,
 )
 from incident_detection.evaluation.events import Label
 
@@ -45,3 +46,19 @@ def test_threshold_with_best_recall_under_the_false_alarm_limit_is_chosen():
 def test_without_any_threshold_under_the_limit_the_quietest_is_chosen():
     rows = [pooled(0.3, 0.8, 40.0), pooled(0.5, 0.6, 30.0), pooled(0.7, 0.4, 25.0)]
     assert choose_threshold(rows, 15.0)["threshold"] == 0.7
+
+
+def test_writing_the_threshold_keeps_the_other_settings(tmp_path):
+    from incident_detection.events.engine import load_thresholds
+
+    path = tmp_path / "events.yaml"
+    path.write_text(
+        "thresholds:\n  accident:\n    min_box_height: 0.05\n    confirm_steps: 2\n"
+        "  stopped_vehicle:\n    max_speed: 0.05\n",
+        encoding="utf-8",
+    )
+    write_threshold(path, 0.8)
+    assert load_thresholds(path) == {
+        "accident": {"min_box_height": 0.05, "threshold": 0.8},
+        "stopped_vehicle": {"max_speed": 0.05},
+    }

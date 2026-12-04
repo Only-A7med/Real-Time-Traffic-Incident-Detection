@@ -414,8 +414,21 @@ Two held-out accident clips turned out, when I looked at the errors, to come fro
 cameras inside vehicles, which the labelling protocol excludes: one is a detection
 (cadp_SW_nfYjhhTY), the other a miss and a false alarm on a moving dashboard camera
 (cadp_DVutb2SBnKo). I did not change held-out labels after seeing the results; without
-those two clips the accident figures would be 12 of 31 (recall 0.39) and 7 false alarms
+those two clips the accident figures would be 12 of 30 (recall 0.40) and 7 false alarms
 in 0.452 h (15.5 per hour).
+
+**Camera sites.** UA-DETRAC sequences with neighbouring numbers were recorded at the
+same place, and the split was made by sequence, not by place: several held-out
+UA-DETRAC cameras (for example MVI_40851 and MVI_40855 next to the tuning MVI_40853)
+also appear in tuning videos, and eight of the classifier's 19 negative sequences come
+from held-out sites. This touches only the UA-DETRAC false alarm counts, since every
+accident label is on CADP footage, and if anything it would flatter them; yet 5 of the 8
+held-out accident false alarms are on those cameras. A split by site would be the
+cleaner design and is what I would do with the next version of the set.
+
+The stopped-vehicle settings were selected on 2 tuning labels (best F1 0.25), with only
+that rule enabled during the search, so accident alerts, which can also detect a stopped
+vehicle, were not part of it. That selection is weak evidence.
 
 Tuning videos with the final settings, for reference: stopped vehicle 1 of 2 with 4
 false alarms (11.5 per hour), wrong way 2 of 2 with 1, congestion 2 of 2 with 1 (0.348
@@ -425,9 +438,11 @@ figures above are the honest estimate.
 
 ### False alarms and misses
 
-Every held-out accident and stopped-vehicle error was looked at on frames from the video;
-where a rule condition is named as the cause, it was checked by switching that condition
-off on the affected videos, without changing anything that was scored.
+Every held-out accident and stopped-vehicle error was looked at on frames from the video.
+The breakdowns below come from those frames and from one-off diagnostic runs that are not
+kept as result files: the classifier's scores on the crashed vehicles of each missed
+crash, and the stopped-vehicle misses re-run with one condition switched off at a time.
+None of it changed anything that was scored.
 
 Accident misses (19):
 
@@ -602,9 +617,10 @@ it means the flag is not an alarm to show an operator.
 
 In order of what I expect to help most:
 
-1. **More labelled crashes from fixed cameras.** The accident classifier sees most of the
-   crashes it misses and scores them between 0.7 and 0.9; with 34 tuning crashes it
-   cannot separate them from junction braking any better. The AI City anomaly videos
+1. **More labelled crashes from fixed cameras.** The accident classifier sees 15 of the
+   19 crashes it misses, 10 of them with a score of 0.7 or more but under the 0.9
+   threshold; with 34 tuning crashes it cannot separate them from junction braking any
+   better. The AI City anomaly videos
    (request form) or long recordings from a few fixed cameras would be the next source,
    and would also allow measuring the drift monitor's false-flag rate.
 2. **Tracking through the impact.** In 10 of the 34 tuning crashes and 3 of the held-out

@@ -64,6 +64,13 @@ def test_vehicles_stopped_behind_a_crash_are_neither_detection_nor_false_alarm()
     assert result["absorbed"] == 1
 
 
+def test_wrong_way_alert_inside_a_crash_region_is_still_a_false_alarm():
+    label = Label("v", "accident", 10.0, 30.0, CRASH, (50.0, 80.0, 600.0, 220.0))
+    result = run([label], [alert("w", "wrong_way", 20.0, (450, 150, 550, 210))])
+    assert result["per_type"]["wrong_way"]["false_alarms"] == 1
+    assert result["absorbed"] == 0
+
+
 def test_attached_event_can_match_through_its_incident():
     label = Label("v", "accident", 10.0, 30.0, CRASH, None)
     primary = alert("p", "stopped_vehicle", 12.0, (700, 500, 800, 560))

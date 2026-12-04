@@ -5,7 +5,9 @@ A vehicle that has stopped alone, or that heads a queue which built up behind it
 different when nothing in front of it explains the stop. So the rule looks at where a
 stopped vehicle is in its queue:
 
-- a vehicle behind another stopped vehicle never raises on its own;
+- in a queue (at least ``queue_min_others`` other slow vehicles nearby), a vehicle behind
+  another stopped vehicle never raises on its own; with fewer neighbours it is judged as
+  if alone;
 - the front vehicle of a queue raises if it stopped before the vehicles behind it and
   the place ahead of it is neither a learned normal-stopping zone (where other vehicles
   have stopped and driven off before) nor a junction. The queue is attached to its
