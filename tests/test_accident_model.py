@@ -1,11 +1,14 @@
+import pytest
+
 from incident_detection.evaluation.accident_model import (
     assign_folds,
     choose_threshold,
     group_of,
+    negative_entries,
     row_label,
     write_threshold,
 )
-from incident_detection.evaluation.events import Label
+from incident_detection.evaluation.events import Label, detrac_site, load_videos
 
 CRASH = (100.0, 100.0, 200.0, 160.0)
 QUEUE = (50.0, 80.0, 500.0, 220.0)
@@ -62,3 +65,28 @@ def test_writing_the_threshold_keeps_the_other_settings(tmp_path):
         "accident": {"min_box_height": 0.05, "threshold": 0.8},
         "stopped_vehicle": {"max_speed": 0.05},
     }
+
+
+def test_camera_sites_come_from_the_checked_list():
+    assert detrac_site("MVI_40851_rev") == detrac_site("MVI_40853") == "MVI_4085x"
+    # One camera, although the numbers differ in the fourth digit.
+    assert detrac_site("MVI_39501") == detrac_site("MVI_39511")
+    assert detrac_site("cadp_abc") is None
+    with pytest.raises(ValueError):
+        detrac_site("MVI_99999")
+
+
+def test_every_detrac_video_in_the_event_set_has_a_site():
+    assert all(detrac_site(e.video) for e in load_videos() if e.source == "detrac")
+
+
+def test_no_negative_sequence_comes_from_a_held_out_site(tmp_path):
+    heldout = {detrac_site(e.video) for e in load_videos() if e.split == "heldout"}
+    negatives = negative_entries(tmp_path)
+    assert negatives
+    assert not {detrac_site(e.video) for e in negatives} & heldout
+    # A negative at a held-out camera is refused, not silently used.
+    leaky = tmp_path / "negatives.csv"
+    leaky.write_text("sequence,notes\nMVI_40852,same bridge as MVI_40851\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="MVI_40852"):
+        negative_entries(tmp_path, leaky)

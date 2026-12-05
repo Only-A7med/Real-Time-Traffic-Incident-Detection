@@ -9,6 +9,7 @@ thresholds:
     edge_margin: 0.01
   accident:
     threshold: 0.9
+    confirm_steps: 2
   wrong_way:
     max_cosine: -0.7
     min_duration_s: 3.0

@@ -52,6 +52,7 @@ from incident_detection.evaluation.events import (
     boxes_overlap,
     cache_path,
     cache_tracks,
+    detrac_site,
     evaluate,
     grow_box,
     load_labels,
@@ -81,9 +82,18 @@ MODEL_PARAMS = {
 }
 
 
-def negative_entries(root: Path) -> list[VideoEntry]:
-    with NEGATIVES_FILE.open(encoding="utf-8") as handle:
+def heldout_sites(videos: list[VideoEntry]) -> set[str]:
+    return {site for e in videos if e.split == "heldout" and (site := detrac_site(e.video))}
+
+
+def negative_entries(root: Path, path: Path = NEGATIVES_FILE) -> list[VideoEntry]:
+    """The negative sequences; one filmed at the site of a held-out video is refused, since
+    training on that camera would leak into the held-out false alarm count."""
+    with path.open(encoding="utf-8") as handle:
         sequences = [row["sequence"] for row in csv.DictReader(handle)]
+    leaked = sorted(s for s in sequences if detrac_site(s) in heldout_sites(load_videos()))
+    if leaked:
+        raise ValueError(f"negatives filmed at held-out sites: {', '.join(leaked)}")
     folder = root / "videos" / "negatives"
     return [VideoEntry(s, folder / f"{s}.mp4", None, "tuning", "detrac", False) for s in sequences]
 

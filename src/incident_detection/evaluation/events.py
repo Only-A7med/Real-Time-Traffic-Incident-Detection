@@ -101,6 +101,30 @@ def load_videos(path: Path = EVENTS_DIR / "videos.csv") -> list[VideoEntry]:
         ]
 
 
+@functools.cache
+def _detrac_sites(path: Path = EVENTS_DIR / "detrac_sites.csv") -> dict[str, str]:
+    with path.open(encoding="utf-8", newline="") as handle:
+        return {row["sequence"]: row["site"] for row in csv.DictReader(handle)}
+
+
+def detrac_site(video: str) -> str | None:
+    """Camera site of a UA-DETRAC video (``MVI_40851_rev`` -> ``MVI_4085x``), None for
+    other sources.
+
+    The sites come from ``data/events/detrac_sites.csv``, checked by matching image
+    features between the sequences' background frames and by eye (docs/DATA.md). Mostly
+    the sequence number without its last digit, but not always (MVI_39501 and MVI_39511
+    share a camera), so a sequence that is not in the list is an error, not a guess.
+    """
+    if not video.startswith("MVI_"):
+        return None
+    sequence = video[: len("MVI_") + 5]
+    try:
+        return _detrac_sites()[sequence]
+    except KeyError:
+        raise ValueError(f"{sequence} has no camera site in detrac_sites.csv") from None
+
+
 def load_labels(path: Path = EVENTS_DIR / "annotations.csv") -> list[Label]:
     with path.open(encoding="utf-8", newline="") as handle:
         return [
