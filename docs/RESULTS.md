@@ -351,8 +351,9 @@ part of the set above.
 
 ### Selection on the tuning videos
 
-Everything was selected on the tuning videos only; the held-out videos were scored once,
-with the final settings.
+Everything was selected on the tuning videos only; the held-out videos were scored once
+per version of the settings, each time after the settings were final (the two versions
+of the accident classifier are compared under [Camera sites](#camera-sites)).
 
 | rule | parameter | value | how |
 |---|---|---|---|
@@ -422,9 +423,11 @@ labels after seeing the results; without those two clips the accident figures wo
 #### Camera sites
 
 UA-DETRAC sequences are numbered by place: MVI_40851 to MVI_40855 were all filmed from
-one bridge. I mapped all 40 UA-DETRAC test sequences to their camera site (the sequence
-number without its last digit, checked by matching image features between the
-sequences' background frames and by eye; [DATA.md](DATA.md#camera-sites)). The first
+one bridge. I mapped all 40 UA-DETRAC test sequences to their camera site by matching
+image features between the sequences' background frames and by eye (mostly the
+sequence number without its last digit, with one exception;
+[DATA.md](DATA.md#camera-sites)). None of the 60 training sequences, which the detector
+was trained on, comes from a test site. The first
 version of this evaluation split UA-DETRAC by sequence, not by site, and 8 of the
 classifier's 19 negative sequences were filmed at the sites of held-out videos. I rebuilt
 the negatives from the 11 sequences at other sites, retrained with the same fixed model
@@ -440,17 +443,19 @@ videos once more:
 | held-out accident: false alarms | 8 (17.3 per hour) | 1 (2.2 per hour) |
 | held-out stopped vehicle | 1 of 7, 6 false alarms | 1 of 7, 6 false alarms |
 
-The large drop in false alarms comes mostly from the new selection, not from cleaner
-data: with fewer hours of junction video, the setting kept before raised 18.4 false
-alarms per hour in cross-validation, over the 15 per hour limit, so the rule moved to
-two steps in a row, which trades some recall for far fewer false alarms. Two crashes
+Two things changed at once, and one held-out run cannot separate them: the classifier
+was trained without the 8 sequences, and the selected setting moved to two steps in a
+row. The cross-validation shows why it moved. At 0.9 with one step, both versions raise
+exactly 9 false alarms in cross-validation, but the new version has 0.13 h less video
+to divide them by, so the rate rose from 14.6 to 18.4 per hour, over the 15 per hour limit, and the rule took the next setting under it.
+Two steps in a row trade some recall for far fewer false alarms. Two crashes
 fewer are found (lost: cadp_0IPAgFHyRVI, cadp_gAUl9fitiNI, cadp_u22EZEQVvU4; gained:
 cadp_kv-u4ZiEGJA). Each version was scored on the held-out videos once, with
 settings chosen on the tuning videos before that run.
 
 The tuning videos still share a site with four held-out videos: MVI_40851_rev and
-MVI_40855 (site MVI_4085, tuning MVI_40853), MVI_40864 (MVI_4086, tuning MVI_40863)
-and MVI_40892 (MVI_4089, tuning MVI_40891). None of them has a crash or stopped-vehicle
+MVI_40855 (site MVI_4085x, tuning MVI_40853), MVI_40864 (MVI_4086x, tuning MVI_40863)
+and MVI_40892 (MVI_4089x, tuning MVI_40891). None of them has a crash or stopped-vehicle
 label; MVI_40851_rev has one synthetic wrong-way event. Held-out figures with and without
 those four videos (3.7 minutes):
 
@@ -468,7 +473,12 @@ did not make these videos easier: they hold most of the false alarms.
 The stopped-vehicle settings were selected on 2 tuning labels (best F1 0.25), with only
 that rule enabled during the search, so accident alerts, which can also detect a stopped
 vehicle, were not part of it. That selection is weak evidence, and I left it unchanged
-here.
+here. Two stopped-vehicle figures still moved with the new classifier, because accident
+and stopped-vehicle alerts join one incident: the one held-out stopped-vehicle detection
+is an accident alert, which now needs two steps, so its delay went from 29.6 to 30.2 s;
+and on the tuning videos a crashed car (cadp_OeanBLnjHiM) that was an accident false
+alarm is now a stopped-vehicle false alarm, so stopped-vehicle false alarms there went
+from 4 to 5.
 
 Tuning videos with the final settings, for reference: stopped vehicle 1 of 2 with 5
 false alarms (14.4 per hour), wrong way 2 of 2 with 1, congestion 2 of 2 with 1 (0.348

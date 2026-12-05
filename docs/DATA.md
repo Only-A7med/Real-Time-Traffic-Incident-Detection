@@ -130,16 +130,27 @@ added in this revision.
 
 UA-DETRAC films each place in several sequences, so the split has to respect places,
 not only sequences. `data/events/detrac_sites.csv` maps each of the 40 UA-DETRAC test
-sequences to its camera site. I built it from a background frame of each sequence (the
-median of 25 frames): every pair of sequences was compared by matching ORB image
-features under a homography, and I checked every grouping by eye. Pairs of sequences
-from different sites matched with at most 10 consistent features; most pairs from one
-site with 18 to 580. Three pairs of one site, all at night, matched no better than
-different sites (MVI_40761 with MVI_40762 and with MVI_40763; MVI_40792 with MVI_40793)
-and are grouped by eye: the same shopfronts, kerbs and lamp posts in the same place.
-(The counts move by a few between runs, because the homography fit is randomised.) The
-site is almost always the sequence number without its last digit; the exception is
-MVI_39501 and MVI_39511, one bus-station camera.
+sequences, the ones the event set and the classifier's negatives come from, to its
+camera site. `scripts/data/camera_sites.py` builds the evidence for all 100 sequences in
+the archive: a background frame per sequence (the median of 25 frames), and for every
+pair the number of ORB image features consistent with one homography (seeded, so the
+counts repeat). I then checked every grouping by eye.
+
+Among the test sequences, pairs from different sites match with at most 10 features,
+and 38 of the 41 pairs from one site with 14 to 539. The other three, all at night,
+match no better than different sites (MVI_40761 with MVI_40762 and with MVI_40763;
+MVI_40792 with MVI_40793) and are grouped by eye: the same shopfronts, kerbs and lamp
+posts in the same place. The site is almost always the sequence number without its
+last digit; the exception is MVI_39501 and MVI_39511, one bus-station camera. The rule
+fails among the training sequences too (MVI_40732 and MVI_40751 are one camera), which
+is why the list is explicit.
+
+The 60 training sequences, which the detector was trained on, share no site with any
+test sequence. Their best matches with test sequences reach 20 features (straight
+roads with a hedge in the middle against junction scenes); I looked at the best test
+match of each of the 13 training sequences whose best match is above 10, and at all 60
+backgrounds next to the held-out sites, and none is the same place. Their own grouping into sites is not in the list, since nothing in the
+evaluation depends on it.
 
 | site | tuning | held-out | classifier negatives | not used |
 |---|---|---|---|---|

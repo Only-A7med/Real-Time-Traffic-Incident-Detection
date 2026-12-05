@@ -94,8 +94,10 @@ alarms per hour: both meet the false alarm target and miss the recall target. 12
 
 UA-DETRAC films each place in several sequences. The classifier's extra junction
 videos come only from camera sites with no held-out video; in the first version 8 of
-them did not, and retraining without them changed the held-out accident result from
-13 found with 8 false alarms to 11 found with 1. Three UA-DETRAC sites still have videos
+them did not. Retraining without them also moved the selected setting to two scoring
+steps in a row (the same false alarms over fewer hours of video crossed the selection
+limit), and the held-out accident result went from 13 found with 8 false alarms to 11
+found with 1; the two changes cannot be told apart in one held-out run. Three UA-DETRAC sites still have videos
 in both parts (none with a crash or stopped-vehicle label); the held-out figures without
 those videos are in [docs/RESULTS.md](docs/RESULTS.md#camera-sites).
 
@@ -226,7 +228,7 @@ dashboard/          static dashboard page (HTML, CSS, JavaScript)
 data/events/        event evaluation set: video list, labelled events, camera sites
 docker/             Dockerfile, Prometheus and Grafana configuration
 docs/               data, design and results
-scripts/data/       resumable downloads of the raw datasets
+scripts/data/       resumable downloads of the raw datasets, camera-site matching
 scripts/check.sh    lint, format, workflow and test checks to run before a commit
 .github/workflows/  continuous integration (ruff and pytest)
 src/incident_detection/

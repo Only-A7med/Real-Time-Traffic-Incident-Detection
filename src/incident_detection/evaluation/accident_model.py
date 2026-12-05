@@ -91,7 +91,8 @@ def negative_entries(root: Path, path: Path = NEGATIVES_FILE) -> list[VideoEntry
     training on that camera would leak into the held-out false alarm count."""
     with path.open(encoding="utf-8") as handle:
         sequences = [row["sequence"] for row in csv.DictReader(handle)]
-    leaked = sorted(s for s in sequences if detrac_site(s) in heldout_sites(load_videos()))
+    heldout = heldout_sites(load_videos())
+    leaked = sorted(s for s in sequences if detrac_site(s) in heldout)
     if leaked:
         raise ValueError(f"negatives filmed at held-out sites: {', '.join(leaked)}")
     folder = root / "videos" / "negatives"
