@@ -361,32 +361,35 @@ with the final settings.
 | stopped vehicle | margin at the top, left and right edges (fraction of frame size) | 0.01 | same |
 | wrong way | maximum cosine to the lane direction, minimum duration | -0.7, 3 s | unchanged from the first tuning |
 | wrong way | minimum box height, minimum lane cells, turning-arc test | off | the filters tie with the plain rule on the tuning videos (F1 0.80 either way), so the starting values stay |
-| accident | classifier probability, steps in a row | 0.9, 1 | grouped cross-validation, below |
+| accident | classifier probability, steps in a row | 0.9, 2 | grouped cross-validation, below |
 | congestion | (unchanged: mean speed 0.3, 15 s) | | |
 
 The accident classifier (gradient boosted trees on 20 window features, see
-[DESIGN.md](DESIGN.md#event-rules)) was trained on 4,833 candidate rows from the
-tuning videos and 19 UA-DETRAC junction sequences used nowhere else (272 positive rows).
-Grouped 5-fold cross-validation by source video, with each fold's model replayed through
-the real rule and scored like the evaluation (34 crashes, 0.618 h including the extra
-junction sequences):
+[DESIGN.md](DESIGN.md#event-rules)) was trained on 3,696 candidate rows from the
+tuning videos and 11 UA-DETRAC junction sequences used nowhere else (272 positive rows).
+None of the 11 was filmed at the camera site of a held-out video (see
+[Camera sites](#camera-sites) below). Grouped 5-fold cross-validation by source video,
+with each fold's model replayed through the real rule and scored like the evaluation
+(34 crashes, 0.488 h including the extra junction sequences):
 
 | threshold | steps in a row | crashes detected | recall | false alarms per hour |
 |---|---|---|---|---|
-| 0.5 | 1 | 20 | 0.59 | 66.3 |
-| 0.7 | 1 | 19 | 0.56 | 42.1 |
-| 0.7 | 2 | 17 | 0.50 | 30.7 |
-| 0.8 | 1 | 16 | 0.47 | 32.4 |
-| **0.9** | **1** | **11** | **0.32** | **14.6** |
-| 0.9 | 2 | 9 | 0.26 | 6.5 |
-| 0.95 | 2 | 7 | 0.21 | 1.6 |
+| 0.5 | 1 | 20 | 0.59 | 75.8 |
+| 0.7 | 1 | 19 | 0.56 | 45.1 |
+| 0.7 | 2 | 17 | 0.50 | 28.7 |
+| 0.8 | 1 | 16 | 0.47 | 32.8 |
+| 0.9 | 1 | 11 | 0.32 | 18.4 |
+| **0.9** | **2** | **9** | **0.26** | **10.2** |
+| 0.95 | 1 | 7 | 0.21 | 10.2 |
+| 0.95 | 2 | 5 | 0.15 | 2.0 |
 
-Out-of-fold area under the ROC curve 0.82, average precision 0.39 (per candidate row).
+Out-of-fold area under the ROC curve 0.85, average precision 0.50 (per candidate row).
 The rule I fixed beforehand keeps the highest recall under 15 false alarms per hour,
-which is threshold 0.9. No setting reached both targets (recall 0.5 and under 20 false
-alarms per hour) on the tuning videos. The ceiling on recall is the tracker: in 10 of the
-34 tuning crashes the crashed vehicles are never candidates, because no track follows
-them from moving to stopped, even after joining tracks lost in the impact.
+which is threshold 0.9 with two steps in a row. No setting reached both targets (recall
+0.5 and under 20 false alarms per hour) on the tuning videos. The ceiling on recall is
+the tracker: in 10 of the 34 tuning crashes the crashed vehicles are never candidates,
+because no track follows them from moving to stopped, even after joining tracks lost in
+the impact.
 
 ### Results
 
@@ -394,47 +397,84 @@ Held-out videos (52 videos, 0.464 h), scored once with the final settings:
 
 | event | labelled | detected | missed | false alarms | precision | recall | false alarms per hour | median delay (s) |
 |---|---|---|---|---|---|---|---|---|
-| stopped vehicle | 7 | 1 | 6 | 6 | 0.14 | 0.14 | 12.9 | 29.6 |
-| accident | 32 | 13 | 19 | 8 | 0.62 | 0.41 | 17.3 | 2.5 |
+| stopped vehicle | 7 | 1 | 6 | 6 | 0.14 | 0.14 | 12.9 | 30.2 |
+| accident | 32 | 11 | 21 | 1 | 0.92 | 0.34 | 2.2 | 2.5 |
 | wrong way | 4 | 3 | 1 | 18 | 0.14 | 0.75 | 38.8 | 3.1 |
 | congestion | 2 | 1 | 1 | 2 | 0.33 | 0.50 | 4.3 | 41.9 |
 
-3 alerts were about vehicles stopped behind a labelled incident and were left out of
+4 alerts were about vehicles stopped behind a labelled incident and were left out of
 both counts.
 
 Against the targets for this round (recall at least 0.5 and under 20 false alarms per
 hour, for stopped vehicles and accidents): **both meet the false alarm target and both
-miss the recall target.** Accident recall is 0.41 (13 of 32), stopped-vehicle recall
+miss the recall target.** Accident recall is 0.34 (11 of 32), stopped-vehicle recall
 0.14 (1 of 7, and that one is an accident alert on a crashed car at rest). The held-out
-accident result is better than the cross-validation estimate on the tuning videos (0.32
-at 14.6 per hour); with 32 crashes, one crash moves recall by 3 points and one false
-alarm moves the rate by 2 per hour, so the two are within noise of each other.
+accident result agrees with the cross-validation estimate on the tuning videos (0.26 at
+10.2 per hour); with 32 crashes, one crash moves recall by 3 points and one false alarm
+moves the rate by 2 per hour.
 
 Two held-out accident clips turned out, when I looked at the errors, to come from
 cameras inside vehicles, which the labelling protocol excludes: one is a detection
-(cadp_SW_nfYjhhTY), the other a miss and a false alarm on a moving dashboard camera
-(cadp_DVutb2SBnKo). I did not change held-out labels after seeing the results; without
-those two clips the accident figures would be 12 of 30 (recall 0.40) and 7 false alarms
-in 0.452 h (15.5 per hour).
+(cadp_SW_nfYjhhTY), the other a miss (cadp_DVutb2SBnKo). I did not change held-out
+labels after seeing the results; without those two clips the accident figures would be
+10 of 30 (recall 0.33) and 1 false alarm in 0.452 h (2.2 per hour).
 
-**Camera sites.** UA-DETRAC sequences with neighbouring numbers were recorded at the
-same place, and the split was made by sequence, not by place: several held-out
-UA-DETRAC cameras (for example MVI_40851 and MVI_40855 next to the tuning MVI_40853)
-also appear in tuning videos, and eight of the classifier's 19 negative sequences come
-from held-out sites. This touches only the UA-DETRAC false alarm counts, since every
-accident label is on CADP footage, and if anything it would flatter them; yet 5 of the 8
-held-out accident false alarms are on those cameras. A split by site would be the
-cleaner design and is what I would do with the next version of the set.
+#### Camera sites
+
+UA-DETRAC sequences are numbered by place: MVI_40851 to MVI_40855 were all filmed from
+one bridge. I mapped all 40 UA-DETRAC test sequences to their camera site (the sequence
+number without its last digit, checked by matching image features between the
+sequences' background frames and by eye; [DATA.md](DATA.md#camera-sites)). The first
+version of this evaluation split UA-DETRAC by sequence, not by site, and 8 of the
+classifier's 19 negative sequences were filmed at the sites of held-out videos. I rebuilt
+the negatives from the 11 sequences at other sites, retrained with the same fixed model
+settings and the same selection rule on the tuning videos, and scored the held-out
+videos once more:
+
+| | first version | negatives from other sites only |
+|---|---|---|
+| negative sequences (hours of junction video in the cross-validation) | 19 (0.618 h with the tuning videos) | 11 (0.488 h) |
+| cross-validation: chosen setting | 0.9, one step | 0.9, two steps in a row |
+| cross-validation: recall, false alarms per hour | 0.32, 14.6 | 0.26, 10.2 |
+| held-out accident: detected | 13 of 32 (0.41) | 11 of 32 (0.34) |
+| held-out accident: false alarms | 8 (17.3 per hour) | 1 (2.2 per hour) |
+| held-out stopped vehicle | 1 of 7, 6 false alarms | 1 of 7, 6 false alarms |
+
+The large drop in false alarms comes mostly from the new selection, not from cleaner
+data: with fewer hours of junction video, the setting kept before raised 18.4 false
+alarms per hour in cross-validation, over the 15 per hour limit, so the rule moved to
+two steps in a row, which trades some recall for far fewer false alarms. Two crashes
+fewer are found (lost: cadp_0IPAgFHyRVI, cadp_gAUl9fitiNI, cadp_u22EZEQVvU4; gained:
+cadp_kv-u4ZiEGJA). Each version was scored on the held-out videos once, with
+settings chosen on the tuning videos before that run.
+
+The tuning videos still share a site with four held-out videos: MVI_40851_rev and
+MVI_40855 (site MVI_4085, tuning MVI_40853), MVI_40864 (MVI_4086, tuning MVI_40863)
+and MVI_40892 (MVI_4089, tuning MVI_40891). None of them has a crash or stopped-vehicle
+label; MVI_40851_rev has one synthetic wrong-way event. Held-out figures with and without
+those four videos (3.7 minutes):
+
+| event | all 52 videos (0.464 h) | without the 4 shared-site videos (0.402 h) |
+|---|---|---|
+| accident | 11 of 32, 1 false alarm (2.2 per hour) | 11 of 32, 0 false alarms (0.0 per hour) |
+| stopped vehicle | 1 of 7, 6 false alarms (12.9 per hour) | 1 of 7, 4 false alarms (9.9 per hour) |
+| wrong way | 3 of 4, 18 false alarms (38.8 per hour) | 2 of 3, 4 false alarms (9.9 per hour) |
+| congestion | 1 of 2, 2 false alarms (4.3 per hour) | 1 of 2, 2 false alarms (5.0 per hour) |
+
+The only remaining accident false alarm is on MVI_40864, and 14 of the 18 wrong-way
+false alarms are on shared-site videos (12 on MVI_40892). Seeing the camera in tuning
+did not make these videos easier: they hold most of the false alarms.
 
 The stopped-vehicle settings were selected on 2 tuning labels (best F1 0.25), with only
 that rule enabled during the search, so accident alerts, which can also detect a stopped
-vehicle, were not part of it. That selection is weak evidence.
+vehicle, were not part of it. That selection is weak evidence, and I left it unchanged
+here.
 
-Tuning videos with the final settings, for reference: stopped vehicle 1 of 2 with 4
-false alarms (11.5 per hour), wrong way 2 of 2 with 1, congestion 2 of 2 with 1 (0.348
-h). The accident row on the tuning videos (22 of 34, 5.7 false alarms per hour) is not
-a result: the final classifier was trained on those videos, so the cross-validated
-figures above are the honest estimate.
+Tuning videos with the final settings, for reference: stopped vehicle 1 of 2 with 5
+false alarms (14.4 per hour), wrong way 2 of 2 with 1, congestion 2 of 2 with 1 (0.348
+h). The accident row on the tuning videos (22 of 34, no false alarms) is not a result:
+the final classifier was trained on those videos, so the cross-validated figures above
+are the honest estimate.
 
 ### False alarms and misses
 
@@ -442,9 +482,12 @@ Every held-out accident and stopped-vehicle error was looked at on frames from t
 The breakdowns below come from those frames and from one-off diagnostic runs that are not
 kept as result files: the classifier's scores on the crashed vehicles of each missed
 crash, and the stopped-vehicle misses re-run with one condition switched off at a time.
-None of it changed anything that was scored.
+None of it changed anything that was scored. The accident rows describe the first
+version of the classifier (13 found, 8 false alarms); the retrained one misses three
+more of those crashes, finds cadp_kv-u4ZiEGJA, and keeps one of the eight false alarms,
+on MVI_40864.
 
-Accident misses (19):
+Accident misses with the first classifier (19):
 
 | cause | crashes | how I know |
 |---|---|---|
@@ -462,17 +505,19 @@ False alarms:
 
 | event | count | cause |
 |---|---|---|
-| accident | 8 | 5 at UA-DETRAC junctions: 3 on vehicles cut off by the frame edge (a bus at a stop on the left edge, two queued cars on the bottom edge), a police tow truck pulling up at the kerb, a car merging beside a van in dense traffic; 2 in a CADP shot where a crowd gathers around a wreck and a lorry and a bus pick their way through; 1 on the moving dashboard camera |
+| accident, first classifier | 8 | 5 at UA-DETRAC junctions: 3 on vehicles cut off by the frame edge (a bus at a stop on the left edge, two queued cars on the bottom edge), a police tow truck pulling up at the kerb, a car merging beside a van in dense traffic; 2 in a CADP shot where a crowd gathers around a wreck and a lorry and a bus pick their way through; 1 on the moving dashboard camera |
+| accident, retrained | 1 | the car merging beside a van in dense traffic (MVI_40864), also one of the eight above |
 | stopped vehicle | 6 | 4 on MVI_40793 at night: a lit roadside kiosk detected as a vehicle (twice), a car waiting in a queue half hidden by a lamp post (so the cars ahead of it are not seen), a car waiting to turn inside the junction; a car at the head of a queue near the left edge; a van waiting at a traffic island |
 | wrong way | 18 | as in the first evaluation: 12 on MVI_40892, small distant vehicles turning through cells learned from one direction; the filters aimed at them were not enabled, because the tuning videos gave no reason to |
 | congestion | 2 | long red-light queues that meet the definition but were not labelled as congestion |
 
 What changed, and what did not. With incidents, positional scoring and the classifier,
 the held-out accident false alarm rate went from 175 per hour in the first evaluation to
-17 per hour in this one (on a larger held-out set), and 13 of 32 crashes are found on the
-right vehicles, where the hand rules found none of theirs. The classifier is now the bottleneck for recall: most missed crashes
-were seen and scored, but below the threshold that kept false alarms under the limit on
-the tuning videos, and more labelled crashes would help it more than another feature.
+2.2 per hour in this one (on a larger held-out set), and 11 of 32 crashes are found on
+the right vehicles, where the hand rules found none of theirs. The classifier is now the
+bottleneck for recall: most missed crashes were seen and scored, but below the threshold
+that kept false alarms under the limit on the tuning videos, and more labelled crashes
+would help it more than another feature.
 Stopped-vehicle detection is still poor: its false alarm rate fell from 77.8 to 12.9 per
 hour, but it finds 1 of 7, and the queue-head logic misses vehicles whose queue formed
 around them rather than behind them. The
@@ -617,27 +662,33 @@ it means the flag is not an alarm to show an operator.
 
 In order of what I expect to help most:
 
-1. **More labelled crashes from fixed cameras.** The accident classifier sees 15 of the
-   19 crashes it misses, 10 of them with a score of 0.7 or more but under the 0.9
-   threshold; with 34 tuning crashes it cannot separate them from junction braking any
-   better. The AI City anomaly videos
+1. **More labelled crashes from fixed cameras.** The first version of the accident
+   classifier saw 15 of the 19 crashes it missed, 10 of them with a score of 0.7 or more
+   but under the 0.9 threshold; with 34 tuning crashes it cannot separate them from
+   junction braking any better. The AI City anomaly videos
    (request form) or long recordings from a few fixed cameras would be the next source,
    and would also allow measuring the drift monitor's false-flag rate.
 2. **Tracking through the impact.** In 10 of the 34 tuning crashes and 3 of the held-out
    misses no track follows a crashed vehicle from moving to stopped. Joining tracks lost
    in the impact recovered some; a tracker tuned to keep identities through occlusion
    and sudden stops would do more.
-3. **Stopped vehicles at the head of a queue that formed around them.** The queue-head
+3. **More stopped-vehicle labels for tuning.** The stopped-vehicle settings were
+   selected on 2 tuning labels. That is too few to choose three thresholds, and too few
+   to tell whether a change helps; the 7 held-out labels cannot be used for it. I have
+   not changed those settings since. They need tens of labelled stopped vehicles from
+   fixed cameras, from the AI City anomaly track (stalled vehicles are one of its
+   anomaly types) or similar footage, before any further tuning means anything.
+4. **Stopped vehicles at the head of a queue that formed around them.** The queue-head
    test compares when each vehicle stopped; a vehicle that broke down in a lane where
    others were already slowing is read as waiting. The learned normal-stopping zones are
    the better signal there, once a camera has run long enough to learn them.
-4. **Set up the scenes properly.** Road polygons that leave out the far distance and the
+5. **Set up the scenes properly.** Road polygons that leave out the far distance and the
    frame edges would remove most of the remaining false alarms on the UA-DETRAC cameras;
    they need an evaluation set with its own held-out cameras to measure the effect
    honestly.
-5. **Trucks and motorcycles.** Trucks are the weakest class (test AP50-95 0.228);
+6. **Trucks and motorcycles.** Trucks are the weakest class (test AP50-95 0.228);
    motorcycles are not detected at all, which rules out every crash that involves only
    motorcycles. Both need data rather than tuning.
-6. **Several cameras per CPU.** Batch the frames of all cameras through one detector
+7. **Several cameras per CPU.** Batch the frames of all cameras through one detector
    call instead of one call per camera thread, then measure event accuracy at the frame
    rate each camera actually gets.

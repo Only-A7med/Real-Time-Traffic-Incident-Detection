@@ -126,19 +126,63 @@ accident and stopped-vehicle labels that described one crash twice became one ac
 label, and every label got its box and region. 62 new labels come from the CADP clips
 added in this revision.
 
-UA-DETRAC sequences with neighbouring numbers come from the same camera site, and the
-split is by sequence, so some held-out UA-DETRAC cameras also appear in the tuning part
-and among the classifier's negatives below (see RESULTS.md); the CADP part is split by
-source video and has no such overlap.
+### Camera sites
+
+UA-DETRAC films each place in several sequences, so the split has to respect places,
+not only sequences. `data/events/detrac_sites.csv` maps each of the 40 UA-DETRAC test
+sequences to its camera site. I built it from a background frame of each sequence (the
+median of 25 frames): every pair of sequences was compared by matching ORB image
+features under a homography, and I checked every grouping by eye. Pairs of sequences
+from different sites matched with at most 10 consistent features; most pairs from one
+site with 18 to 580. Three pairs of one site, all at night, matched no better than
+different sites (MVI_40761 with MVI_40762 and with MVI_40763; MVI_40792 with MVI_40793)
+and are grouped by eye: the same shopfronts, kerbs and lamp posts in the same place.
+(The counts move by a few between runs, because the homography fit is randomised.) The
+site is almost always the sequence number without its last digit; the exception is
+MVI_39501 and MVI_39511, one bus-station camera.
+
+| site | tuning | held-out | classifier negatives | not used |
+|---|---|---|---|---|
+| MVI_3903x | MVI_39031 | | | |
+| MVI_3905x | | MVI_39051 | | |
+| MVI_3921x | | | MVI_39211 | |
+| MVI_3927x | | | MVI_39271 | |
+| MVI_3931x | MVI_39311 | | | |
+| MVI_3936x | | MVI_39361 | | |
+| MVI_3937x | | | MVI_39371 | |
+| MVI_3940x | | | MVI_39401 | |
+| MVI_3950x | | | MVI_39501, MVI_39511 | |
+| MVI_4070x | MVI_40701 | | | |
+| MVI_4071x | MVI_40712, MVI_40714 | | MVI_40711 | |
+| MVI_4074x | | MVI_40742 | | MVI_40743 |
+| MVI_4076x | | MVI_40761 | | MVI_40762, MVI_40763 |
+| MVI_4077x | MVI_40772 | | MVI_40771, MVI_40773, MVI_40774, MVI_40775 | |
+| MVI_4079x | | MVI_40793 | | MVI_40792 |
+| MVI_4085x | MVI_40853 | MVI_40851, MVI_40855 | | MVI_40852, MVI_40854 |
+| MVI_4086x | MVI_40863 | MVI_40864 | | |
+| MVI_4089x | MVI_40891 | MVI_40892 | | |
+| MVI_4090x | | MVI_40902, MVI_40904, MVI_40905 | | MVI_40901, MVI_40903 |
+
+(MVI_39031, MVI_40712, MVI_39051, MVI_40761, MVI_40851 and MVI_39361 are used as
+synthetic wrong-way videos, the `_rev` clips, in the split shown.)
+
+The event set itself was split by sequence before I mapped the sites, and three sites
+have videos on both sides: MVI_4085x, MVI_4086x and MVI_4089x. None of the held-out
+videos there has a crash or stopped-vehicle label (MVI_40851_rev has one synthetic
+wrong-way event), and RESULTS.md reports the held-out false alarms with and without
+them. I left the split as it is rather than move videos after seeing held-out results.
+The classifier's negatives are now taken only from sites with no held-out video, and the
+training script refuses any other.
 
 ### Negatives for the accident classifier
 
-`data/events/negatives.csv` lists 19 UA-DETRAC test sequences that no other part of the
-project uses. They are junction and road scenes with red-light queues, buses and turning
-traffic, and no crash. They are only used as negatives when training the accident
-classifier and in its cross-validation, never in the reported evaluation.
-`evaluation.accident_model` builds their videos from the frames into
-`$TID_DATA_ROOT/videos/negatives`.
+`data/events/negatives.csv` lists 11 UA-DETRAC test sequences that no other part of the
+project uses, all filmed at sites with no held-out video. They are junction and road
+scenes with red-light queues, buses and turning traffic, and no crash. They are only
+used as negatives when training the accident classifier and in its cross-validation,
+never in the reported evaluation. `evaluation.accident_model` builds their videos from
+the frames into `$TID_DATA_ROOT/videos/negatives`. The first version of the set had 19;
+the 8 from held-out sites were removed (the "not used" column above).
 
 ## AI City Challenge anomaly track
 

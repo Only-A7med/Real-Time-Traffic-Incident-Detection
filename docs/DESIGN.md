@@ -223,7 +223,7 @@ the setting closest to the starting values.
 
 The accident classifier is trained by `evaluation.accident_model`:
 
-1. Every tuning video, plus 19 UA-DETRAC junction sequences used nowhere else as extra
+1. Every tuning video, plus 11 UA-DETRAC junction sequences used nowhere else as extra
    negatives, is replayed through the real accident rule in recording mode, so the
    training rows are exactly the candidates the running service would score. A row is
    positive if its vehicle overlaps a labelled accident's box during the label's window,
@@ -234,7 +234,13 @@ The accident classifier is trained by `evaluation.accident_model`:
    two scoring steps in a row.
 3. The kept setting has the highest recall over all folds among those under 15 false
    alarms per hour (below the 20 per hour target, because the rate is measured on about
-   37 minutes of video). The final model is then fitted on all tuning rows.
+   29 minutes of video): 0.9 with two steps in a row. The final model is then fitted on
+   all tuning rows.
+
+The extra negatives are filmed at camera sites that no held-out video comes from; the
+training script refuses a negative sequence from a held-out site, because a classifier
+that has seen a camera's traffic would make that camera's false alarm count look
+better than it is (`evaluation.events.detrac_site`).
 
 Selecting the threshold on event-level results rather than on per-row scores matters:
 rows are correlated (one stopped car gives a row every 0.5 s), and what an operator sees

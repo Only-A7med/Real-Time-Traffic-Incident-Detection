@@ -11,7 +11,7 @@ at 960x540) on a laptop CPU, without a GPU.
 
 **Where it stands:** detection, tracking, the runtime and the service work and are
 measured. Accident detection, now a gradient boosted trees classifier over track
-features, finds 13 of 32 held-out crashes on the right vehicles at 17 false alarms per
+features, finds 11 of 32 held-out crashes on the right vehicles at 2 false alarms per
 hour; stopped-vehicle detection finds only 1 of 7 held-out stopped vehicles. Wrong-way
 detection (tested on synthetic reversals) and congestion detection work on simple
 scenes, and wrong-way detection still raises many false alarms at busy junctions. The
@@ -76,7 +76,7 @@ The reasoning behind each part is in [docs/DESIGN.md](docs/DESIGN.md).
 | Detection by class, mAP50-95 (car, bus, van, truck) | same | 0.449 (truck AP50-95 only 0.228, see Limitations) |
 | Tracking (BoT-SORT, no camera motion compensation) | 40 UA-DETRAC test sequences, 56,167 frames | MOTA 0.718, IDF1 0.794, HOTA 0.693 |
 | End to end on the CPU (Core Ultra 7 155H), 960x540 | 15 s of a test video after lane learning | **33.6 FPS** (target 20); detector alone 14.4 ms per frame |
-| Accident, held-out videos | 32 crashes in CADP clips, 52 videos (28 minutes) | **13 found** on the right vehicles (recall 0.41), 8 false alarms (17.3 per hour) |
+| Accident, held-out videos | 32 crashes in CADP clips, 52 videos (28 minutes) | **11 found** on the right vehicles (recall 0.34), 1 false alarm (2.2 per hour) |
 | Stopped vehicle, held-out videos | 7 labelled events | 1 found (recall 0.14), 6 false alarms (12.9 per hour) |
 | Wrong way, held-out videos | 4 synthetic events (the end of a video played backwards, so all traffic reverses at once: an easy case) | 3 found, 18 false alarms (38.8 per hour) |
 | Congestion, held-out videos | 2 labelled events | 1 found, 2 false alarms |
@@ -91,6 +91,13 @@ grouped cross-validation for the classifier), and the 52 held-out videos were sc
 once. The targets for stopped vehicles and accidents were recall 0.5 and under 20 false
 alarms per hour: both meet the false alarm target and miss the recall target. 12 of the
 18 wrong-way false alarms come from one junction video.
+
+UA-DETRAC films each place in several sequences. The classifier's extra junction
+videos come only from camera sites with no held-out video; in the first version 8 of
+them did not, and retraining without them changed the held-out accident result from
+13 found with 8 false alarms to 11 found with 1. Three UA-DETRAC sites still have videos
+in both parts (none with a crash or stopped-vehicle label); the held-out figures without
+those videos are in [docs/RESULTS.md](docs/RESULTS.md#camera-sites).
 
 mAP50-95 is the detection average precision averaged over box-overlap thresholds from
 0.5 to 0.95; MOTA, IDF1 and HOTA are the standard multi-object tracking scores
@@ -216,10 +223,11 @@ labels; see [docs/DESIGN.md](docs/DESIGN.md#retraining-loop).
 ```
 configs/            application, model, event threshold and per-camera scene files
 dashboard/          static dashboard page (HTML, CSS, JavaScript)
-data/events/        event evaluation set: video list and labelled events
+data/events/        event evaluation set: video list, labelled events, camera sites
 docker/             Dockerfile, Prometheus and Grafana configuration
 docs/               data, design and results
 scripts/data/       resumable downloads of the raw datasets
+scripts/check.sh    lint, format, workflow and test checks to run before a commit
 .github/workflows/  continuous integration (ruff and pytest)
 src/incident_detection/
     data/           UA-DETRAC conversion and statistics
@@ -237,14 +245,16 @@ tests/              unit and integration tests (synthetic data, no model needed)
 
 ## Limitations
 
-- **Accident recall is 0.41.** Most missed crashes are seen and scored by the
+- **Accident recall is 0.34.** Most missed crashes are seen and scored by the
   classifier, but below the threshold that keeps false alarms under 15 per hour on the
   tuning videos; in a few, the tracker never follows a crashed vehicle from moving to
   stopped. The classifier is trained on 34 crashes, and crashes that involve only
   motorcycles are out of reach because the detector has no motorcycle class.
 - **Stopped vehicles are mostly missed** (1 of 7 held-out): a vehicle is only flagged
   as the head of a queue that formed after it stopped, and several of the labelled ones
-  stopped among slowing traffic.
+  stopped among slowing traffic. Its settings were chosen on only 2 tuning labels, which
+  is too few to tune it further; that needs more labelled stopped vehicles from fixed
+  cameras (the AI City anomaly track or similar).
 - **Wrong-way false alarms at junctions.** Small distant vehicles turning through lane
   cells learned from one direction; the filters for them exist but were not enabled,
   because the tuning videos gave no evidence for them.
