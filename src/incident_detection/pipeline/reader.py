@@ -73,21 +73,23 @@ class FrameReader:
             yield item
 
     def _put(self, item: Frame | None) -> None:
-        if not self.drop_oldest or item is None:
-            while not self._stop.is_set():
-                try:
-                    self.queue.put(item, timeout=0.1)
-                    return
-                except queue.Full:
-                    if item is None:
-                        # The end marker must get through: make room for it.
-                        self._discard_one()
+        if self.drop_oldest:
+            # The end marker is put the same way, so it always gets through.
+            try:
+                self.queue.put_nowait(item)
+            except queue.Full:
+                self._discard_one()
+                self.queue.put_nowait(item)
             return
-        try:
-            self.queue.put_nowait(item)
-        except queue.Full:
-            self._discard_one()
-            self.queue.put_nowait(item)
+        # Offline every frame and the end marker wait for room, however slow the consumer
+        # is; only stop() gives up. Making room for the end marker here once threw away a
+        # frame whenever the consumer took more than the put timeout on one frame.
+        while not self._stop.is_set():
+            try:
+                self.queue.put(item, timeout=0.1)
+                return
+            except queue.Full:
+                continue
 
     def _discard_one(self) -> None:
         try:

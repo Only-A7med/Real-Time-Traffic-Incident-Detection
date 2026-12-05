@@ -322,7 +322,7 @@ def test_saved_model_is_loaded_and_checked(tmp_path):
     rng = np.random.default_rng(0)
     x = rng.random((200, len(FEATURES)))
     y = (x[:, 0] > 0.5).astype(int)
-    model = HistGradientBoostingClassifier(max_iter=10).fit(x, y)
+    model = HistGradientBoostingClassifier(max_iter=10, random_state=0).fit(x, y)
     path = tmp_path / "model.joblib"
     joblib.dump({"model": model, "features": FEATURES}, path)
     scorer = load_scorer(path)

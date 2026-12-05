@@ -34,6 +34,19 @@ def test_reader_keeps_every_frame_offline(tiny_video):
     assert reader.dropped == 0
 
 
+def test_offline_reader_keeps_every_frame_for_a_slow_consumer(tiny_video):
+    import time
+
+    reader = FrameReader(tiny_video, queue_size=2, drop_oldest=False, max_seconds=0.5).start()
+    frames = []
+    for frame in reader:
+        frames.append(frame.index)
+        time.sleep(0.15)  # slower than the reader's put timeout
+    reader.stop()
+    assert frames == [0, 1, 2, 3, 4, 5]
+    assert reader.dropped == 0
+
+
 def test_live_reader_drops_old_frames_when_consumer_is_slow(tiny_video):
     reader = FrameReader(tiny_video, queue_size=2, drop_oldest=True)
     reader.start()
